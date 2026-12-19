@@ -1,0 +1,1850 @@
+package com.sms.app.ui
+
+import android.os.Build
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sms.app.model.AddressUtils
+import com.sms.app.model.ContactEntry
+import com.sms.app.model.ConversationRow
+import com.sms.app.model.HomeTab
+import com.sms.app.model.MessageDirection
+import com.sms.app.model.SendStatus
+import com.sms.app.model.SimSlot
+import com.sms.app.model.SmsMessageItem
+import com.sms.app.model.TimeFormatter
+import com.sms.app.ui.theme.GlassTextMuted
+import com.sms.app.ui.theme.GlassTextPrimary
+import com.sms.app.ui.theme.GlassTextSecondary
+import com.sms.app.ui.theme.PrimaryRedBorder
+import com.sms.app.ui.theme.PrimaryRedFill
+import com.sms.app.ui.theme.PrimaryRedSoft
+import com.sms.app.ui.theme.PrimaryRedTint
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import java.util.Calendar
+import kotlin.math.abs
+
+@Composable
+fun SmsScreen(
+    state: SmsUiState,
+    onSelectHomeTab: (HomeTab) -> Unit,
+    onOpenConversation: (ConversationRow) -> Unit,
+    onTogglePinThreads: (List<ConversationRow>) -> Unit,
+    onToggleArchiveThreads: (List<ConversationRow>) -> Unit,
+    onMarkThreadsRead: (List<ConversationRow>) -> Unit,
+    onBlockSpamThreads: (List<ConversationRow>) -> Unit,
+    onUnblockSender: (String) -> Unit,
+    onDeleteThreads: (List<ConversationRow>) -> Unit,
+    onDeleteMessages: (List<SmsMessageItem>) -> Unit,
+    onToggleMessagesBlur: (List<SmsMessageItem>) -> Unit,
+    onScaleMessageTextSize: (Float) -> Unit,
+    onSetMessageTextSizeSp: (Float) -> Unit,
+    onOpenNewCompose: () -> Unit,
+    onCloseThread: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onCloseSettings: () -> Unit,
+    onToggleBlurBalances: () -> Unit,
+    onToggleBalanceBlur: (String) -> Unit,
+    onSelectContact: (ContactEntry) -> Unit,
+    onBrowseContactsClick: () -> Unit,
+    onSelectSendSim: (SimSlot) -> Unit,
+    onRecipientChange: (String) -> Unit,
+    onMessageChange: (String) -> Unit,
+    onSendClick: () -> Unit,
+    onRequestPermissions: () -> Unit,
+    onRequestDefaultSms: () -> Unit,
+    onDismissStatusNotice: () -> Unit
+) {
+    LaunchedEffect(state.statusNotice) {
+        if (state.statusNotice != null) {
+            delay(2600L)
+            onDismissStatusNotice()
+        }
+    }
+
+    GlassWallpaperRoot(modifier = Modifier.fillMaxSize()) {
+        if (state.isInitializing) {
+            SimpleSplashScreen()
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when {
+                    state.showSettings -> {
+                        SettingsContent(
+                            state = state,
+                            onCloseSettings = onCloseSettings,
+                            onToggleBlurBalances = onToggleBlurBalances,
+                            onSetMessageTextSizeSp = onSetMessageTextSizeSp,
+                            onUnblockSender = onUnblockSender,
+                            onRequestDefaultSms = onRequestDefaultSms,
+                            onRequestPermissions = onRequestPermissions
+                        )
+                    }
+
+                    state.activeThreadKey == null -> {
+                        HomeInboxContent(
+                            state = state,
+                            onSelectHomeTab = onSelectHomeTab,
+                            onOpenSettings = onOpenSettings,
+                            onOpenConversation = onOpenConversation,
+                            onTogglePinThreads = onTogglePinThreads,
+                            onToggleArchiveThreads = onToggleArchiveThreads,
+                            onMarkThreadsRead = onMarkThreadsRead,
+                            onBlockSpamThreads = onBlockSpamThreads,
+                            onDeleteThreads = onDeleteThreads,
+                            onOpenNewCompose = onOpenNewCompose,
+                            onRequestPermissions = onRequestPermissions,
+                            onDismissStatusNotice = onDismissStatusNotice
+                        )
+                    }
+
+                    else -> {
+                        ThreadDetailContent(
+                            state = state,
+                            onCloseThread = onCloseThread,
+                            onToggleBalanceBlur = onToggleBalanceBlur,
+                            onToggleMessagesBlur = onToggleMessagesBlur,
+                            onDeleteMessages = onDeleteMessages,
+                            onScaleMessageTextSize = onScaleMessageTextSize,
+                            onSelectContact = onSelectContact,
+                            onBrowseContactsClick = onBrowseContactsClick,
+                            onSelectSendSim = onSelectSendSim,
+                            onRecipientChange = onRecipientChange,
+                            onMessageChange = onMessageChange,
+                            onSendClick = onSendClick,
+                            onDismissStatusNotice = onDismissStatusNotice
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.HomeInboxContent(
+    state: SmsUiState,
+    onSelectHomeTab: (HomeTab) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenConversation: (ConversationRow) -> Unit,
+    onTogglePinThreads: (List<ConversationRow>) -> Unit,
+    onToggleArchiveThreads: (List<ConversationRow>) -> Unit,
+    onMarkThreadsRead: (List<ConversationRow>) -> Unit,
+    onBlockSpamThreads: (List<ConversationRow>) -> Unit,
+    onDeleteThreads: (List<ConversationRow>) -> Unit,
+    onOpenNewCompose: () -> Unit,
+    onRequestPermissions: () -> Unit,
+    onDismissStatusNotice: () -> Unit
+) {
+    val tabs = remember { HomeTab.entries }
+    val pagerState = rememberPagerState(
+        initialPage = tabs.indexOf(state.selectedHomeTab).coerceAtLeast(0),
+        pageCount = { tabs.size }
+    )
+    val coroutineScope = rememberCoroutineScope()
+
+    var selectedThreadKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                tabs.getOrNull(page)?.let(onSelectHomeTab)
+                selectedThreadKeys = emptySet()
+            }
+    }
+
+    LaunchedEffect(state.selectedHomeTab) {
+        val targetIndex = tabs.indexOf(state.selectedHomeTab)
+        if (targetIndex >= 0 && targetIndex != pagerState.currentPage) {
+            pagerState.scrollToPage(targetIndex)
+        }
+    }
+
+    val currentTab = tabs[pagerState.currentPage]
+    val allVisibleRows = state.rowsForTab(currentTab)
+    val selectedRows = allVisibleRows.filter { it.threadKey in selectedThreadKeys }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top bar: Settings icon
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Start,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GlassSurface(
+                    shape = CircleShape,
+                    tintColor = Color(0x5E101010),
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clickable(onClick = onOpenSettings)
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SettingsIcon(
+                            color = GlassTextPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            // Generous spacing between top bar and greeting text
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Instant greeting with subtle endless neon gradient on "Richard" (no intro animation)
+            val greetingPrefix = remember { timeOfDayGreeting() }
+            val neonSpanPx = 420f
+            val neonTransition = rememberInfiniteTransition(label = "subtle_neon")
+            val shift by neonTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = neonSpanPx,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 5200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "subtle_neon_shift"
+            )
+            val neonBrush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFFF8A8A),
+                    Color(0xFFFFB299),
+                    Color(0xFFA8F0FF),
+                    Color(0xFFD5B8FF),
+                    Color(0xFFFF8A8A)
+                ),
+                start = Offset(shift, 0f),
+                end = Offset(shift + neonSpanPx, 80f),
+                tileMode = TileMode.Repeated
+            )
+
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(
+                        SpanStyle(
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    ) {
+                        append("$greetingPrefix ")
+                    }
+                    withStyle(
+                        SpanStyle(
+                            brush = neonBrush,
+                            fontWeight = FontWeight.Bold,
+                            shadow = Shadow(
+                                color = Color(0x4DFF6B6B),
+                                offset = Offset(0f, 0f),
+                                blurRadius = 10f
+                            )
+                        )
+                    ) {
+                        append("Richard")
+                    }
+                },
+                fontSize = 31.sp,
+                lineHeight = 37.sp
+            )
+
+            // Spacing between top text and filter bar
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // Containerless stretchy segmented filter bar
+            StretchyFilterBar(
+                tabs = tabs,
+                pagePosition = pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                unreadCounts = mapOf(
+                    HomeTab.SIM_1 to state.sim1UnreadCount,
+                    HomeTab.SIM_2 to state.sim2UnreadCount,
+                    HomeTab.ARCHIVED to state.archivedUnreadCount
+                ),
+                onTabClick = { index ->
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPage(index)
+                    }
+                }
+            )
+
+            // Spacing between filter bar and message body list
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Swipeable UI content area (main_bg remains stationary)
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) { pageIndex ->
+                val tab = tabs[pageIndex]
+                val rows = state.rowsForTab(tab)
+
+                if (rows.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(horizontal = 24.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    !state.hasCorePermissions -> "SMS permission required"
+                                    tab == HomeTab.ARCHIVED -> "No archived messages"
+                                    else -> "No messages on ${tab.label}"
+                                },
+                                color = GlassTextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (state.hasCorePermissions) {
+                                    "Swipe left or right to switch tabs"
+                                } else {
+                                    "Grant SMS access in Settings or tap below"
+                                },
+                                color = GlassTextSecondary,
+                                fontSize = 12.sp
+                            )
+                            if (!state.hasCorePermissions) {
+                                GlassPill(
+                                    text = "Allow SMS",
+                                    isSelected = true,
+                                    onClick = onRequestPermissions
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            top = 4.dp,
+                            bottom = 72.dp,
+                            end = if (selectedRows.isNotEmpty()) 54.dp else 0.dp
+                        )
+                    ) {
+                        itemsIndexed(
+                            items = rows,
+                            key = { _, row -> "${tab.name}_${row.threadKey}" }
+                        ) { index, row ->
+                            val isSelectionMode = selectedThreadKeys.isNotEmpty()
+                            val isSelected = row.threadKey in selectedThreadKeys
+                            FloatingConversationRow(
+                                row = row,
+                                showSimLabel = (tab == HomeTab.ARCHIVED),
+                                showSelectionBox = isSelectionMode,
+                                isSelected = isSelected,
+                                isUnblurred = !state.blurBalances || row.latestMessage.id in state.unblurredMessageIds,
+                                onClick = {
+                                    if (isSelectionMode) {
+                                        val next = selectedThreadKeys.toMutableSet()
+                                        if (!next.add(row.threadKey)) next.remove(row.threadKey)
+                                        selectedThreadKeys = next
+                                    } else {
+                                        onOpenConversation(row)
+                                    }
+                                },
+                                onLongClick = {
+                                    val next = selectedThreadKeys.toMutableSet()
+                                    if (!next.add(row.threadKey)) next.remove(row.threadKey)
+                                    selectedThreadKeys = next
+                                }
+                            )
+                            if (index < rows.lastIndex) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 58.dp)
+                                        .height(1.dp)
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Floating status notice + New Chat+ button
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            state.statusNotice?.let { notice ->
+                GlassPill(
+                    text = notice,
+                    isSelected = true,
+                    onClick = onDismissStatusNotice,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                )
+            }
+
+            GlassSurface(
+                shape = CircleShape,
+                tintColor = PrimaryRedFill,
+                borderBrush = Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.55f),
+                        PrimaryRedBorder
+                    )
+                ),
+                modifier = Modifier
+                    .size(54.dp)
+                    .clickable(onClick = onOpenNewCompose)
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ChatPlusIcon(
+                        color = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        }
+
+        // Vertical icon-only action rail on the right side when holding/selecting Home rows
+        if (selectedRows.isNotEmpty()) {
+            val anyUnread = selectedRows.any { it.unreadCount > 0 }
+            val anyPinned = selectedRows.any { it.isPinned }
+            val anyArchived = selectedRows.any { it.isArchived }
+
+            val railActions = buildList {
+                add(
+                    IconRailAction(
+                        icon = PanelActionIcon.PIN,
+                        isHighlighted = anyPinned,
+                        onClick = {
+                            onTogglePinThreads(selectedRows)
+                            selectedThreadKeys = emptySet()
+                        }
+                    )
+                )
+                add(
+                    IconRailAction(
+                        icon = PanelActionIcon.ARCHIVE,
+                        isHighlighted = anyArchived,
+                        onClick = {
+                            onToggleArchiveThreads(selectedRows)
+                            selectedThreadKeys = emptySet()
+                        }
+                    )
+                )
+                if (anyUnread) {
+                    add(
+                        IconRailAction(
+                            icon = PanelActionIcon.MARK_READ,
+                            onClick = {
+                                onMarkThreadsRead(selectedRows)
+                                selectedThreadKeys = emptySet()
+                            }
+                        )
+                    )
+                }
+                add(
+                    IconRailAction(
+                        icon = PanelActionIcon.SPAM,
+                        onClick = {
+                            onBlockSpamThreads(selectedRows)
+                            selectedThreadKeys = emptySet()
+                        }
+                    )
+                )
+                add(
+                    IconRailAction(
+                        icon = PanelActionIcon.DELETE,
+                        isDestructive = true,
+                        onClick = {
+                            onDeleteThreads(selectedRows)
+                            selectedThreadKeys = emptySet()
+                        }
+                    )
+                )
+                add(
+                    IconRailAction(
+                        icon = PanelActionIcon.CLOSE,
+                        onClick = { selectedThreadKeys = emptySet() }
+                    )
+                )
+            }
+
+            VerticalIconActionRail(
+                actions = railActions,
+                modifier = Modifier.align(Alignment.CenterEnd)
+            )
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.SettingsContent(
+    state: SmsUiState,
+    onCloseSettings: () -> Unit,
+    onToggleBlurBalances: () -> Unit,
+    onSetMessageTextSizeSp: (Float) -> Unit,
+    onUnblockSender: (String) -> Unit,
+    onRequestDefaultSms: () -> Unit,
+    onRequestPermissions: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(36.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onCloseSettings
+                )
+        ) {
+            BackArrowIcon(
+                color = Color.White,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+
+        Text(
+            text = "Settings",
+            color = GlassTextPrimary,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Blur",
+                    color = GlassTextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = if (state.blurBalances) {
+                        "M-Pesa balances are blurred"
+                    } else {
+                        "M-Pesa balances are visible"
+                    },
+                    color = GlassTextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+
+            Switch(
+                checked = state.blurBalances,
+                onCheckedChange = { onToggleBlurBalances() },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = PrimaryRedFill,
+                    checkedBorderColor = PrimaryRedBorder,
+                    uncheckedThumbColor = Color.White.copy(alpha = 0.85f),
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                    uncheckedBorderColor = Color.White.copy(alpha = 0.35f)
+                )
+            )
+        }
+
+        SettingsDivider()
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Text Size",
+                color = GlassTextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            CurvedTextSizeDial(
+                textSizeSp = state.messageTextSizeSp,
+                onTextSizeChange = onSetMessageTextSizeSp
+            )
+
+            Text(
+                text = "Sample message text size preview",
+                color = GlassTextSecondary,
+                fontSize = state.messageTextSizeSp.sp,
+                lineHeight = (state.messageTextSizeSp + 6f).sp
+            )
+        }
+
+        SettingsDivider()
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Default SMS App",
+                    color = GlassTextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = if (state.isDefaultSmsApp) {
+                        "SMS is your active default messaging app"
+                    } else {
+                        "Set SMS as default to manage incoming inbox messages"
+                    },
+                    color = GlassTextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+
+            GlassPill(
+                text = if (state.isDefaultSmsApp) "Active" else "Set Default",
+                isSelected = !state.isDefaultSmsApp,
+                onClick = if (state.isDefaultSmsApp) null else onRequestDefaultSms
+            )
+        }
+
+        SettingsDivider()
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "SMS & SIM Permissions",
+                    color = GlassTextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = if (state.hasCorePermissions) {
+                        "Access granted for reading, receiving, and sending"
+                    } else {
+                        "Required for SIM 1 and SIM 2 messaging"
+                    },
+                    color = GlassTextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+
+            GlassPill(
+                text = if (state.hasCorePermissions) "Granted" else "Allow SMS",
+                isSelected = !state.hasCorePermissions,
+                onClick = if (state.hasCorePermissions) null else onRequestPermissions
+            )
+        }
+
+        if (state.blockedSenders.isNotEmpty()) {
+            SettingsDivider()
+            Text(
+                text = "Blocked Spam Sources",
+                color = GlassTextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            state.blockedSenders.sorted().forEach { key ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = key,
+                        color = GlassTextSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassPill(
+                        text = "Unblock",
+                        isSelected = false,
+                        onClick = { onUnblockSender(key) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(Color.White.copy(alpha = 0.14f))
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FloatingConversationRow(
+    row: ConversationRow,
+    showSimLabel: Boolean,
+    showSelectionBox: Boolean,
+    isSelected: Boolean,
+    isUnblurred: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val latest = row.latestMessage
+    val hasUnread = row.unreadCount > 0
+
+    // Unopened rows use primary color opacity fading to transparent instead of count labels
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(18.dp))
+        .then(
+            when {
+                isSelected -> Modifier
+                    .background(Color(0x47FF0000))
+                    .border(1.dp, PrimaryRedBorder, RoundedCornerShape(18.dp))
+                hasUnread -> Modifier
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0x3DFF0000),
+                                Color(0x18FF0000),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                else -> Modifier
+            }
+        )
+        .combinedClickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+        .padding(horizontal = if (hasUnread || isSelected) 10.dp else 2.dp, vertical = 14.dp)
+
+    Row(
+        modifier = rowModifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (showSelectionBox) {
+            SelectionCheckBox(selected = isSelected)
+        }
+
+        LetterAvatar(
+            letter = row.avatarLetter,
+            size = 44.dp
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = row.displayName,
+                    color = if (hasUnread) Color.White else GlassTextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+
+                if (row.isPinned) {
+                    PinIcon(
+                        color = GlassTextSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+
+                if (showSimLabel && (latest.simSlot == SimSlot.SIM_1 || latest.simSlot == SimSlot.SIM_2)) {
+                    Text(
+                        text = latest.simSlot.label,
+                        color = GlassTextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                Text(
+                    text = formatTimestamp(latest.timestampMillis),
+                    color = if (hasUnread) Color.White else GlassTextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1
+                )
+            }
+
+            MpesaAwareMessageBody(
+                body = latest.body,
+                balanceRanges = latest.balanceRanges,
+                isUnblurred = isUnblurred,
+                onToggleBlur = onClick,
+                textColor = if (hasUnread) GlassTextPrimary else GlassTextSecondary,
+                fontSizeSp = 13f,
+                maxLines = 2
+            )
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
+    state: SmsUiState,
+    onCloseThread: () -> Unit,
+    onToggleBalanceBlur: (String) -> Unit,
+    onToggleMessagesBlur: (List<SmsMessageItem>) -> Unit,
+    onDeleteMessages: (List<SmsMessageItem>) -> Unit,
+    onScaleMessageTextSize: (Float) -> Unit,
+    onSelectContact: (ContactEntry) -> Unit,
+    onBrowseContactsClick: () -> Unit,
+    onSelectSendSim: (SimSlot) -> Unit,
+    onRecipientChange: (String) -> Unit,
+    onMessageChange: (String) -> Unit,
+    onSendClick: () -> Unit,
+    onDismissStatusNotice: () -> Unit
+) {
+    val activeRow = state.activeConversation
+    val isNew = state.isNewComposeMode
+    val canReply = isNew || (activeRow?.canReply ?: AddressUtils.isReplyable(state.recipientInput))
+    val clipboard = LocalClipboardManager.current
+
+    var selectedMessageIds by remember(state.activeThreadKey) { mutableStateOf<Set<String>>(emptySet()) }
+
+    val threadMessages = state.activeThreadMessages
+    val selectedMessages = threadMessages.filter { it.id in selectedMessageIds }
+
+    val headerName = when {
+        isNew -> "New SMS"
+        activeRow != null -> activeRow.displayName
+        !state.draftRecipientName.isNullOrBlank() -> state.draftRecipientName
+        else -> state.recipientInput.ifBlank { "Conversation" }
+    }
+    val headerLetter = when {
+        isNew -> AddressUtils.avatarLetter(state.recipientInput.ifBlank { "N" })
+        activeRow != null -> activeRow.avatarLetter
+        else -> AddressUtils.avatarLetter(headerName)
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top bar: Back arrow with NO background + Avatar + Name
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onCloseThread
+                        )
+                ) {
+                    BackArrowIcon(
+                        color = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                LetterAvatar(
+                    letter = headerLetter,
+                    size = 40.dp
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = headerName,
+                        color = GlassTextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val subtitleAddress = activeRow?.address ?: state.recipientInput
+                    if (!isNew && subtitleAddress.isNotBlank() && subtitleAddress != headerName) {
+                        Text(
+                            text = subtitleAddress,
+                            color = GlassTextMuted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (isNew) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GlassInputField(
+                        value = state.recipientInput,
+                        onValueChange = onRecipientChange,
+                        placeholder = "Type name or phone number",
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Next
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassPill(
+                        text = "Contacts",
+                        isSelected = false,
+                        onClick = onBrowseContactsClick
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                val matchingContacts = state.filteredContacts
+                if (matchingContacts.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (state.recipientInput.isBlank()) {
+                                "Type a number or tap Contacts"
+                            } else {
+                                "Write a message below to send"
+                            },
+                            color = GlassTextSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(vertical = 6.dp)
+                    ) {
+                        itemsIndexed(
+                            items = matchingContacts,
+                            key = { _, contact -> contact.id }
+                        ) { index, contact ->
+                            FloatingContactRow(
+                                contact = contact,
+                                onClick = { onSelectContact(contact) }
+                            )
+                            if (index < matchingContacts.lastIndex) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 54.dp)
+                                        .height(1.dp)
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (threadMessages.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Write a message below",
+                            color = GlassTextSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    do {
+                                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                        val pressedCount = event.changes.count { it.pressed }
+                                        if (pressedCount >= 2) {
+                                            val zoom = event.calculateZoom()
+                                            if (abs(zoom - 1f) > 0.01f) {
+                                                onScaleMessageTextSize(zoom)
+                                                event.changes.forEach { it.consume() }
+                                            }
+                                        }
+                                    } while (event.changes.any { it.pressed })
+                                }
+                            }
+                    ) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            reverseLayout = true,
+                            contentPadding = PaddingValues(
+                                top = 8.dp,
+                                bottom = 10.dp,
+                                end = if (selectedMessages.isNotEmpty()) 54.dp else 0.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(
+                                items = threadMessages,
+                                key = { it.id }
+                            ) { message ->
+                                val isMsgSelectionMode = selectedMessageIds.isNotEmpty()
+                                val isMsgSelected = message.id in selectedMessageIds
+                                val isUnreadHighlight = message.isUnread || message.id in state.justOpenedUnreadIds
+                                val msgUnblurred = !state.blurBalances || message.id in state.unblurredMessageIds
+                                val onMsgClick: () -> Unit = {
+                                    if (isMsgSelectionMode) {
+                                        val next = selectedMessageIds.toMutableSet()
+                                        if (!next.add(message.id)) next.remove(message.id)
+                                        selectedMessageIds = next
+                                    }
+                                }
+                                val onMsgLongPress: () -> Unit = {
+                                    val next = selectedMessageIds.toMutableSet()
+                                    if (!next.add(message.id)) next.remove(message.id)
+                                    selectedMessageIds = next
+                                }
+
+                                if (canReply) {
+                                    ChatMessageBubble(
+                                        message = message,
+                                        textSizeSp = state.messageTextSizeSp,
+                                        showSelectionBox = isMsgSelectionMode,
+                                        isSelected = isMsgSelected,
+                                        isUnreadHighlight = isUnreadHighlight,
+                                        isUnblurred = msgUnblurred,
+                                        onClick = onMsgClick,
+                                        onToggleBlur = { onToggleBalanceBlur(message.id) },
+                                        onLongPress = onMsgLongPress
+                                    )
+                                } else {
+                                    ReadOnlyBroadcastCard(
+                                        message = message,
+                                        textSizeSp = state.messageTextSizeSp,
+                                        showSelectionBox = isMsgSelectionMode,
+                                        isSelected = isMsgSelected,
+                                        isUnreadHighlight = isUnreadHighlight,
+                                        isUnblurred = msgUnblurred,
+                                        onClick = onMsgClick,
+                                        onToggleBlur = { onToggleBalanceBlur(message.id) },
+                                        onLongPress = onMsgLongPress
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            state.statusNotice?.let { notice ->
+                GlassPill(
+                    text = notice,
+                    isSelected = true,
+                    onClick = onDismissStatusNotice,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            if (canReply) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SimSendOption(
+                        slot = SimSlot.SIM_1,
+                        isSelected = state.sendSimSlot == SimSlot.SIM_1,
+                        onClick = { onSelectSendSim(SimSlot.SIM_1) }
+                    )
+                    SimSendOption(
+                        slot = SimSlot.SIM_2,
+                        isSelected = state.sendSimSlot == SimSlot.SIM_2,
+                        onClick = { onSelectSendSim(SimSlot.SIM_2) }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    GlassInputField(
+                        value = state.messageInput,
+                        onValueChange = onMessageChange,
+                        placeholder = "Message",
+                        singleLine = false,
+                        maxLines = 4,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { onSendClick() }),
+                        modifier = Modifier.weight(1f)
+                    )
+                    SendTelegramButton(onClick = onSendClick)
+                }
+            } else {
+                Text(
+                    text = "Replies unavailable for this sender",
+                    color = GlassTextMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(vertical = 8.dp)
+                )
+            }
+        }
+
+        // Vertical icon-only action rail on the right side when holding/selecting inside thread
+        if (selectedMessages.isNotEmpty()) {
+            val hasMpesaBalances = selectedMessages.any { it.balanceRanges.isNotEmpty() }
+
+            val railActions = buildList {
+                add(
+                    IconRailAction(
+                        icon = PanelActionIcon.COPY,
+                        onClick = {
+                            val combined = selectedMessages.joinToString("\n\n") { it.body }
+                            clipboard.setText(AnnotatedString(combined))
+                            selectedMessageIds = emptySet()
+                        }
+                    )
+                )
+                if (hasMpesaBalances && state.blurBalances) {
+                    add(
+                        IconRailAction(
+                            icon = PanelActionIcon.UNBLUR,
+                            onClick = {
+                                onToggleMessagesBlur(selectedMessages)
+                                selectedMessageIds = emptySet()
+                            }
+                        )
+                    )
+                }
+                add(
+                    IconRailAction(
+                        icon = PanelActionIcon.DELETE,
+                        isDestructive = true,
+                        onClick = {
+                            onDeleteMessages(selectedMessages)
+                            selectedMessageIds = emptySet()
+                        }
+                    )
+                )
+                add(
+                    IconRailAction(
+                        icon = PanelActionIcon.CLOSE,
+                        onClick = { selectedMessageIds = emptySet() }
+                    )
+                )
+            }
+
+            VerticalIconActionRail(
+                actions = railActions,
+                modifier = Modifier.align(Alignment.CenterEnd)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingContactRow(
+    contact: ContactEntry,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        LetterAvatar(
+            letter = contact.avatarLetter,
+            size = 40.dp
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = contact.name,
+                color = GlassTextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = contact.phoneNumber,
+                color = GlassTextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChatMessageBubble(
+    message: SmsMessageItem,
+    textSizeSp: Float,
+    showSelectionBox: Boolean,
+    isSelected: Boolean,
+    isUnreadHighlight: Boolean,
+    isUnblurred: Boolean,
+    onClick: () -> Unit,
+    onToggleBlur: () -> Unit,
+    onLongPress: () -> Unit
+) {
+    val isOutgoing = message.direction == MessageDirection.OUTGOING
+    val sideMargin = if (isOutgoing) Modifier.padding(start = 44.dp) else Modifier.padding(end = 44.dp)
+    val bubbleShape = if (isOutgoing) {
+        RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
+    } else {
+        RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
+    }
+
+    val borderBrush = when {
+        isSelected -> Brush.linearGradient(listOf(PrimaryRedBorder, Color.White.copy(alpha = 0.65f)))
+        isUnreadHighlight -> Brush.linearGradient(listOf(PrimaryRedBorder, Color.Transparent))
+        isOutgoing -> Brush.linearGradient(listOf(PrimaryRedBorder, Color.White.copy(alpha = 0.18f)))
+        else -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.08f)))
+    }
+
+    val tint = when {
+        isSelected -> Color(0x47FF0000)
+        isUnreadHighlight -> Color(0x2EFF0000)
+        isOutgoing -> Color(0x78240606)
+        else -> Color(0x66121414)
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (showSelectionBox && !isOutgoing) {
+            SelectionCheckBox(
+                selected = isSelected,
+                modifier = Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                )
+            )
+        }
+
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = if (isOutgoing) Alignment.CenterEnd else Alignment.CenterStart
+        ) {
+            GlassSurface(
+                shape = bubbleShape,
+                tintColor = tint,
+                borderBrush = borderBrush,
+                modifier = sideMargin
+                    .widthIn(min = 110.dp)
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClick,
+                        onDoubleClick = onToggleBlur,
+                        onLongClick = onLongPress
+                    )
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    MpesaAwareMessageBody(
+                        body = message.body,
+                        balanceRanges = message.balanceRanges,
+                        isUnblurred = isUnblurred,
+                        onToggleBlur = onToggleBlur,
+                        fontSizeSp = textSizeSp
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = formatTimestamp(message.timestampMillis),
+                            color = GlassTextMuted,
+                            fontSize = 10.sp
+                        )
+
+                        val statusLabel = when (message.sendStatus) {
+                            SendStatus.SENDING -> "Sending"
+                            SendStatus.SENT -> "Sent"
+                            SendStatus.DELIVERED -> "Delivered"
+                            SendStatus.FAILED -> "Failed"
+                            SendStatus.NONE -> ""
+                        }
+                        if (statusLabel.isNotEmpty()) {
+                            Text(
+                                text = statusLabel,
+                                color = if (message.sendStatus == SendStatus.FAILED) PrimaryRedBorder else GlassTextSecondary,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showSelectionBox && isOutgoing) {
+            SelectionCheckBox(
+                selected = isSelected,
+                modifier = Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                )
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ReadOnlyBroadcastCard(
+    message: SmsMessageItem,
+    textSizeSp: Float,
+    showSelectionBox: Boolean,
+    isSelected: Boolean,
+    isUnreadHighlight: Boolean,
+    isUnblurred: Boolean,
+    onClick: () -> Unit,
+    onToggleBlur: () -> Unit,
+    onLongPress: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (showSelectionBox) {
+            SelectionCheckBox(
+                selected = isSelected,
+                modifier = Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                )
+            )
+        }
+
+        GlassSurface(
+            shape = RoundedCornerShape(20.dp),
+            tintColor = when {
+                isSelected -> Color(0x47FF0000)
+                isUnreadHighlight -> Color(0x2EFF0000)
+                else -> Color(0x66101111)
+            },
+            showBorder = isSelected,
+            borderBrush = Brush.linearGradient(listOf(PrimaryRedBorder, Color.White.copy(alpha = 0.4f))),
+            modifier = Modifier
+                .weight(1f)
+                .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                    onDoubleClick = onToggleBlur,
+                    onLongClick = onLongPress
+                )
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MpesaAwareMessageBody(
+                    body = message.body,
+                    balanceRanges = message.balanceRanges,
+                    isUnblurred = isUnblurred,
+                    onToggleBlur = onToggleBlur,
+                    fontSizeSp = textSizeSp
+                )
+
+                Text(
+                    text = formatTimestamp(message.timestampMillis),
+                    color = GlassTextMuted,
+                    fontSize = 11.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LetterAvatar(
+    letter: String,
+    size: Dp
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(PrimaryRedFill)
+            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+    ) {
+        Text(
+            text = letter,
+            color = Color.White,
+            fontSize = (size.value * 0.42f).sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun MpesaAwareMessageBody(
+    body: String,
+    balanceRanges: List<IntRange>,
+    isUnblurred: Boolean,
+    onToggleBlur: () -> Unit,
+    textColor: Color = GlassTextPrimary,
+    fontSizeSp: Float = 14f,
+    maxLines: Int = Int.MAX_VALUE
+) {
+    val bodyStyle = TextStyle(
+        color = textColor,
+        fontSize = fontSizeSp.sp,
+        lineHeight = (fontSizeSp + 6f).sp
+    )
+
+    if (balanceRanges.isEmpty()) {
+        Text(
+            text = body,
+            style = bodyStyle,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis
+        )
+        return
+    }
+
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+
+    val inlineContent = remember(body, balanceRanges, isUnblurred, fontSizeSp) {
+        val map = mutableMapOf<String, InlineTextContent>()
+        balanceRanges.forEachIndexed { index, range ->
+            val safeEnd = (range.last + 1).coerceAtMost(body.length)
+            val safeStart = range.first.coerceIn(0, safeEnd)
+            val balanceText = body.substring(safeStart, safeEnd)
+            val measured = textMeasurer.measure(text = balanceText, style = bodyStyle)
+            val widthSp = with(density) { (measured.size.width + 14.dp.roundToPx()).toSp() }
+            val heightSp = with(density) { (measured.size.height + 6.dp.roundToPx()).toSp() }
+
+            map["bal_$index"] = InlineTextContent(
+                placeholder = Placeholder(
+                    width = widthSp,
+                    height = heightSp,
+                    placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
+                )
+            ) {
+                val blurred = !isUnblurred
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (blurred) Color.White.copy(alpha = 0.14f) else PrimaryRedTint)
+                        .border(
+                            width = 0.75.dp,
+                            color = if (blurred) Color.White.copy(alpha = 0.30f) else PrimaryRedBorder,
+                            shape = RoundedCornerShape(8.dp)
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onToggleBlur
+                        )
+                        .padding(horizontal = 5.dp)
+                ) {
+                    val supportsRealBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    Text(
+                        text = balanceText,
+                        style = bodyStyle.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = when {
+                            blurred && supportsRealBlur -> Modifier.blur(9.dp)
+                            blurred -> Modifier.alpha(0f)
+                            else -> Modifier
+                        }
+                    )
+                    if (blurred && !supportsRealBlur) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 4.dp, vertical = 5.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.28f),
+                                            Color.White.copy(alpha = 0.44f),
+                                            Color.White.copy(alpha = 0.24f)
+                                        )
+                                    )
+                                )
+                        )
+                    }
+                }
+            }
+        }
+        map
+    }
+
+    val annotated = remember(body, balanceRanges) {
+        buildAnnotatedString {
+            var cursor = 0
+            balanceRanges.forEachIndexed { index, range ->
+                val safeStart = range.first.coerceIn(cursor, body.length)
+                val safeEnd = (range.last + 1).coerceIn(safeStart, body.length)
+                if (safeStart > cursor) {
+                    append(body.substring(cursor, safeStart))
+                }
+                appendInlineContent("bal_$index", body.substring(safeStart, safeEnd))
+                cursor = safeEnd
+            }
+            if (cursor < body.length) {
+                append(body.substring(cursor))
+            }
+        }
+    }
+
+    Text(
+        text = annotated,
+        style = bodyStyle,
+        inlineContent = inlineContent,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
+private fun SimSendOption(
+    slot: SimSlot,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    // Backgroundless SIM selector for composing/replying inside messaging
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(vertical = 4.dp)
+    ) {
+        Text(
+            text = slot.label,
+            color = if (isSelected) Color.White else GlassTextMuted,
+            fontSize = 13.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+        )
+        Box(
+            modifier = Modifier
+                .size(width = 24.dp, height = 2.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (isSelected) PrimaryRedBorder else Color.Transparent)
+        )
+    }
+}
+
+@Composable
+private fun GlassPill(
+    text: String,
+    isSelected: Boolean,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val borderBrush = if (isSelected) {
+        Brush.linearGradient(listOf(PrimaryRedBorder, PrimaryRedSoft))
+    } else {
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = 0.32f),
+                Color.White.copy(alpha = 0.08f)
+            )
+        )
+    }
+
+    val tint = if (isSelected) PrimaryRedTint else Color(0x5E101010)
+
+    GlassSurface(
+        shape = RoundedCornerShape(50),
+        tintColor = tint,
+        borderBrush = borderBrush,
+        modifier = modifier.then(
+            if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+        )
+    ) {
+        Text(
+            text = text,
+            color = if (isSelected) Color.White else GlassTextPrimary,
+            fontSize = 12.sp,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+        )
+    }
+}
+
+@Composable
+private fun GlassInputField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    singleLine: Boolean,
+    maxLines: Int = 1,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    modifier: Modifier = Modifier
+) {
+    GlassSurface(
+        shape = RoundedCornerShape(20.dp),
+        tintColor = Color(0x66101010),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    color = GlassTextMuted,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = singleLine,
+                maxLines = maxLines,
+                textStyle = TextStyle(
+                    color = GlassTextPrimary,
+                    fontSize = 14.sp
+                ),
+                cursorBrush = SolidColor(PrimaryRedBorder),
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun SendTelegramButton(onClick: () -> Unit) {
+    GlassSurface(
+        shape = CircleShape,
+        tintColor = PrimaryRedFill,
+        borderBrush = Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = 0.55f),
+                PrimaryRedBorder
+            )
+        ),
+        modifier = Modifier
+            .size(46.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            TelegramSendIcon(
+                color = Color.White,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+private fun timeOfDayGreeting(): String {
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    return when (hour) {
+        in 5..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        else -> "Good evening"
+    }
+}
+
+private fun formatTimestamp(millis: Long): String {
+    return TimeFormatter.formatSmartTimestamp(millis)
+}
