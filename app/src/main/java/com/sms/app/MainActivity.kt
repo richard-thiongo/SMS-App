@@ -118,6 +118,8 @@ class MainActivity : ComponentActivity() {
                     onResendWithSim = viewModel::resendFailedMessage,
                     onRequestPermissions = requestSmsPermissions,
                     onRequestDefaultSms = requestDefaultSmsRole,
+                    onSaveUserName = viewModel::saveUserName,
+                    onDismissNamePrompt = viewModel::dismissNamePrompt,
                     onDismissStatusNotice = viewModel::clearStatusNotice
                 )
             }

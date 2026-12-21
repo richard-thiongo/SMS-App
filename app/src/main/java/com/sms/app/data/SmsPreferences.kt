@@ -10,6 +10,9 @@ class SmsPreferences(context: Context) {
     companion object {
         private const val KEY_BLUR_BALANCES = "blur_balances"
         private const val KEY_TEXT_SIZE_SP = "message_text_size_sp"
+        private const val KEY_USER_NAME = "user_name"
+        private const val KEY_USER_FIRST_NAME = "user_first_name"
+        private const val KEY_NAME_PROMPT_DISMISSED = "name_prompt_dismissed"
         private const val KEY_PINNED_THREADS = "pinned_threads"
         private const val KEY_ARCHIVED_THREADS = "archived_threads"
         private const val KEY_BLOCKED_SENDERS = "blocked_senders"
@@ -29,6 +32,27 @@ class SmsPreferences(context: Context) {
 
     fun setBlurBalances(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_BLUR_BALANCES, enabled).apply()
+    }
+
+    fun getUserName(): String {
+        val current = prefs.getString(KEY_USER_NAME, "")?.trim().orEmpty()
+        if (current.isNotEmpty()) return current
+        return prefs.getString(KEY_USER_FIRST_NAME, "")?.trim().orEmpty()
+    }
+
+    fun setUserName(name: String) {
+        val singleWord = name.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+        prefs.edit()
+            .putString(KEY_USER_NAME, singleWord)
+            .remove(KEY_USER_FIRST_NAME)
+            .putBoolean(KEY_NAME_PROMPT_DISMISSED, false)
+            .apply()
+    }
+
+    fun isNamePromptDismissed(): Boolean = prefs.getBoolean(KEY_NAME_PROMPT_DISMISSED, false)
+
+    fun setNamePromptDismissed(dismissed: Boolean) {
+        prefs.edit().putBoolean(KEY_NAME_PROMPT_DISMISSED, dismissed).apply()
     }
 
     fun getMessageTextSizeSp(): Float =

@@ -3,6 +3,7 @@ package com.sms.app.ui
 import android.content.ClipData
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -13,6 +14,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -77,7 +79,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ClipEntry
@@ -92,6 +96,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -153,6 +158,8 @@ fun SmsScreen(
     onResendWithSim: (SmsMessageItem, SimSlot) -> Unit,
     onRequestPermissions: () -> Unit,
     onRequestDefaultSms: () -> Unit,
+    onSaveUserName: (String) -> Unit,
+    onDismissNamePrompt: () -> Unit,
     onDismissStatusNotice: () -> Unit
 ) {
     LaunchedEffect(state.statusNotice) {
@@ -166,62 +173,71 @@ fun SmsScreen(
         if (state.isInitializing) {
             SimpleSplashScreen()
         } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                when {
-                    state.showSettings -> {
-                        SettingsContent(
-                            state = state,
-                            onCloseSettings = onCloseSettings,
-                            onToggleBlurBalances = onToggleBlurBalances,
-                            onSetMessageTextSizeSp = onSetMessageTextSizeSp,
-                            onUnblockSender = onUnblockSender,
-                            onRequestDefaultSms = onRequestDefaultSms,
-                            onRequestPermissions = onRequestPermissions
-                        )
-                    }
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    when {
+                        state.showSettings -> {
+                            SettingsContent(
+                                state = state,
+                                onCloseSettings = onCloseSettings,
+                                onToggleBlurBalances = onToggleBlurBalances,
+                                onSetMessageTextSizeSp = onSetMessageTextSizeSp,
+                                onUnblockSender = onUnblockSender,
+                                onRequestDefaultSms = onRequestDefaultSms,
+                                onRequestPermissions = onRequestPermissions
+                            )
+                        }
 
-                    state.activeThreadKey == null -> {
-                        HomeInboxContent(
-                            state = state,
-                            onSelectHomeTab = onSelectHomeTab,
-                            onOpenSettings = onOpenSettings,
-                            onOpenConversation = onOpenConversation,
-                            onTogglePinThreads = onTogglePinThreads,
-                            onToggleArchiveThreads = onToggleArchiveThreads,
-                            onMarkThreadsRead = onMarkThreadsRead,
-                            onBlockSpamThreads = onBlockSpamThreads,
-                            onDeleteThreads = onDeleteThreads,
-                            onOpenNewCompose = onOpenNewCompose,
-                            onRequestPermissions = onRequestPermissions,
-                            onDismissStatusNotice = onDismissStatusNotice
-                        )
-                    }
+                        state.activeThreadKey == null -> {
+                            HomeInboxContent(
+                                state = state,
+                                onSelectHomeTab = onSelectHomeTab,
+                                onOpenSettings = onOpenSettings,
+                                onOpenConversation = onOpenConversation,
+                                onTogglePinThreads = onTogglePinThreads,
+                                onToggleArchiveThreads = onToggleArchiveThreads,
+                                onMarkThreadsRead = onMarkThreadsRead,
+                                onBlockSpamThreads = onBlockSpamThreads,
+                                onDeleteThreads = onDeleteThreads,
+                                onOpenNewCompose = onOpenNewCompose,
+                                onRequestPermissions = onRequestPermissions,
+                                onDismissStatusNotice = onDismissStatusNotice
+                            )
+                        }
 
-                    else -> {
-                        ThreadDetailContent(
-                            state = state,
-                            onCloseThread = onCloseThread,
-                            onToggleBalanceBlur = onToggleBalanceBlur,
-                            onToggleMessagesBlur = onToggleMessagesBlur,
-                            onDeleteMessages = onDeleteMessages,
-                            onScaleMessageTextSize = onScaleMessageTextSize,
-                            onSelectContact = onSelectContact,
-                            onBrowseContactsClick = onBrowseContactsClick,
-                            onRecipientChange = onRecipientChange,
-                            onMessageChange = onMessageChange,
-                            onSendWithSim = onSendWithSim,
-                            onResendWithSim = onResendWithSim,
-                            onDismissStatusNotice = onDismissStatusNotice
-                        )
+                        else -> {
+                            ThreadDetailContent(
+                                state = state,
+                                onCloseThread = onCloseThread,
+                                onToggleBalanceBlur = onToggleBalanceBlur,
+                                onToggleMessagesBlur = onToggleMessagesBlur,
+                                onDeleteMessages = onDeleteMessages,
+                                onScaleMessageTextSize = onScaleMessageTextSize,
+                                onSelectContact = onSelectContact,
+                                onBrowseContactsClick = onBrowseContactsClick,
+                                onRecipientChange = onRecipientChange,
+                                onMessageChange = onMessageChange,
+                                onSendWithSim = onSendWithSim,
+                                onResendWithSim = onResendWithSim,
+                                onDismissStatusNotice = onDismissStatusNotice
+                            )
+                        }
                     }
+                }
+
+                if (state.userName.isBlank() && !state.namePromptDismissed) {
+                    NamePromptFullScreen(
+                        onSave = onSaveUserName,
+                        onSkip = onDismissNamePrompt
+                    )
                 }
             }
         }
@@ -304,8 +320,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.HomeInboxContent(
             // Generous spacing between top bar and greeting text
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Instant greeting with subtle endless neon gradient on "Richard" (no intro animation)
+            // Instant greeting with subtle endless neon gradient on the user's name
             val greetingPrefix = remember { timeOfDayGreeting() }
+            val userName = state.userName.trim()
             val neonSpanPx = 420f
             val neonTransition = rememberInfiniteTransition(label = "subtle_neon")
             val shift by neonTransition.animateFloat(
@@ -338,20 +355,30 @@ private fun androidx.compose.foundation.layout.ColumnScope.HomeInboxContent(
                             fontWeight = FontWeight.SemiBold
                         )
                     ) {
-                        append("$greetingPrefix ")
+                        append(if (userName.isNotEmpty()) "$greetingPrefix " else greetingPrefix)
+                    }
+                    if (userName.isNotEmpty()) {
+                        withStyle(
+                            SpanStyle(
+                                brush = neonBrush,
+                                fontWeight = FontWeight.Bold,
+                                shadow = Shadow(
+                                    color = Color(0x4DFF6B6B),
+                                    offset = Offset(0f, 0f),
+                                    blurRadius = 10f
+                                )
+                            )
+                        ) {
+                            append(userName)
+                        }
                     }
                     withStyle(
                         SpanStyle(
-                            brush = neonBrush,
-                            fontWeight = FontWeight.Bold,
-                            shadow = Shadow(
-                                color = Color(0x4DFF6B6B),
-                                offset = Offset(0f, 0f),
-                                blurRadius = 10f
-                            )
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
                         )
                     ) {
-                        append("Richard")
+                        append("?")
                     }
                 },
                 fontSize = 31.sp,
@@ -2233,6 +2260,307 @@ private fun OtpCopyPill(
         isSelected = isCopied,
         onClick = onClick
     )
+}
+
+@Composable
+private fun NamePromptFullScreen(
+    onSave: (String) -> Unit,
+    onSkip: () -> Unit
+) {
+    val fullTitle = "Hey, what's your name?"
+    val fullSubtitle = "It will help me greet you every day you open the app."
+
+    val titleStream = remember { Animatable(0f) }
+    val subtitleStream = remember { Animatable(0f) }
+    var showForm by remember { mutableStateOf(false) }
+    var nameInput by remember { mutableStateOf("") }
+
+    // Fast, smooth letter-by-letter streaming (no typewriter cursor)
+    val softTailChars = 5f
+    LaunchedEffect(Unit) {
+        delay(120L)
+        titleStream.animateTo(
+            targetValue = fullTitle.length + softTailChars,
+            animationSpec = tween(durationMillis = 560, easing = LinearEasing)
+        )
+        showForm = true
+        subtitleStream.animateTo(
+            targetValue = fullSubtitle.length + softTailChars,
+            animationSpec = tween(durationMillis = 780, easing = LinearEasing)
+        )
+    }
+
+    // Smoothly shifting dark top gradient matching the luminous-to-black falloff
+    val hueTransition = rememberInfiniteTransition(label = "prompt_gradient")
+    val phase by hueTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 4f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 16000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "prompt_gradient_phase"
+    )
+    val topPalette = remember {
+        listOf(
+            Color(0xFF7B4BE0), // Violet
+            Color(0xFF3662DC), // Indigo
+            Color(0xFFC42847), // Crimson
+            Color(0xFF1D8799)  // Teal
+        )
+    }
+    val midPalette = remember {
+        listOf(
+            Color(0xFF5A2FB5),
+            Color(0xFF223D94),
+            Color(0xFF7A172B),
+            Color(0xFF124D5C)
+        )
+    }
+    val deepPalette = remember {
+        listOf(
+            Color(0xFF281354),
+            Color(0xFF101D47),
+            Color(0xFF360B15),
+            Color(0xFF0A242D)
+        )
+    }
+    val glowPalette = remember {
+        listOf(
+            Color(0x6BB28BFF),
+            Color(0x6B7BA6FF),
+            Color(0x6BFF6B88),
+            Color(0x6B6AE4F2)
+        )
+    }
+    val idx = phase.toInt().coerceIn(0, topPalette.lastIndex)
+    val nextIdx = (idx + 1) % topPalette.size
+    val frac = phase - idx
+    val topColor = lerp(topPalette[idx], topPalette[nextIdx], frac)
+    val midColor = lerp(midPalette[idx], midPalette[nextIdx], frac)
+    val deepColor = lerp(deepPalette[idx], deepPalette[nextIdx], frac)
+    val glowColor = lerp(glowPalette[idx], glowPalette[nextIdx], frac)
+
+    val cleanName = nameInput.trim().filterNot(Char::isWhitespace)
+    val canSave = cleanName.isNotEmpty()
+    val submit = {
+        if (canSave) {
+            onSave(cleanName)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF050507))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.00f to topColor,
+                        0.22f to midColor,
+                        0.44f to deepColor,
+                        0.62f to Color(0xFF0B0812),
+                        1.00f to Color(0xFF050507)
+                    ),
+                    startY = 0f,
+                    endY = size.height
+                )
+            )
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        glowColor,
+                        midColor.copy(alpha = 0.22f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.56f, size.height * 0.14f),
+                    radius = size.maxDimension * 0.52f
+                )
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 24.dp, vertical = 14.dp)
+        ) {
+            // Top bar: bare X icon with no background
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onSkip
+                        )
+                ) {
+                    Canvas(modifier = Modifier.size(18.dp)) {
+                        val strokeW = 2.dp.toPx()
+                        drawLine(
+                            color = Color.White,
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width, size.height),
+                            strokeWidth = strokeW,
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = Color.White,
+                            start = Offset(size.width, 0f),
+                            end = Offset(0f, size.height),
+                            strokeWidth = strokeW,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(52.dp))
+
+            // Streaming letter-fade reveal (no cursor, no jumping layout)
+            Text(
+                text = streamingText(fullTitle, titleStream.value, Color.White, softTailChars),
+                fontSize = 33.sp,
+                lineHeight = 40.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.defaultMinSize(minHeight = 82.dp)
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = streamingText(fullSubtitle, subtitleStream.value, Color(0xFFD8D2EE), softTailChars),
+                fontSize = 16.sp,
+                lineHeight = 23.sp,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            )
+
+            Spacer(modifier = Modifier.height(34.dp))
+
+            AnimatedVisibility(
+                visible = showForm,
+                enter = fadeIn(animationSpec = tween(380))
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0x99121218))
+                            .border(
+                                width = 1.dp,
+                                color = Color.White.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(18.dp)
+                            )
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (nameInput.isEmpty()) {
+                            Text(
+                                text = "One name",
+                                color = Color(0xFF9C97B0),
+                                fontSize = 17.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = nameInput,
+                            onValueChange = { updated ->
+                                nameInput = updated.filterNot(Char::isWhitespace)
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = Color.White,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            cursorBrush = SolidColor(Color(0xFFC5A8FF)),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                keyboardType = KeyboardType.Text,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { submit() }),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (canSave) Color.White else Color(0x24FFFFFF))
+                            .clickable(enabled = canSave, onClick = submit)
+                    ) {
+                        Text(
+                            text = "Continue",
+                            color = if (canSave) Color(0xFF0B0A10) else Color(0xFF8C889C),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            // Skip button at the bottom with no background
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onSkip
+                    )
+                    .padding(horizontal = 24.dp, vertical = 14.dp)
+            ) {
+                Text(
+                    text = "Skip",
+                    color = Color(0xFFB8B3CC),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+private fun streamingText(
+    text: String,
+    streamCursor: Float,
+    baseColor: Color,
+    tailChars: Float
+) = buildAnnotatedString {
+    for (i in text.indices) {
+        val alpha = ((streamCursor - i) / tailChars).coerceIn(0f, 1f)
+        withStyle(SpanStyle(color = baseColor.copy(alpha = baseColor.alpha * alpha))) {
+            append(text[i])
+        }
+    }
 }
 
 private fun timeOfDayGreeting(): String {

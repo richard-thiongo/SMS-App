@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Material%203-Glassmorphism-FF0000?style=for-the-badge" alt="Material 3" />
 </p>
 
-A single-screen, glassmorphism-styled Android SMS client built with Kotlin and Jetpack Compose. Designed for dual-SIM and single-SIM phones with M-Pesa balance privacy blurring, quick OTP copying, inline notification replies, and full Default SMS app (`ROLE_SMS`) support.
+A single-screen, glassmorphism-styled Android SMS client built with Kotlin and Jetpack Compose. Designed for dual-SIM and single-SIM phones with M-Pesa balance privVkacy blurring, quick OTP copying, inline notification replies, and full Default SMS app (`ROLE_SMS`) support.
 
 ---
 

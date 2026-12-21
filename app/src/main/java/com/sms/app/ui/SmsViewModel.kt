@@ -37,6 +37,8 @@ data class SmsUiState(
     val justOpenedUnreadIds: Set<String> = emptySet(),
     val draftRecipientName: String? = null,
     val showSettings: Boolean = false,
+    val userName: String = "",
+    val namePromptDismissed: Boolean = false,
     val blurBalances: Boolean = true,
     val messageTextSizeSp: Float = SmsPreferences.DEFAULT_TEXT_SIZE_SP,
     val pinnedThreads: Set<String> = emptySet(),
@@ -203,6 +205,8 @@ class SmsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(
         SmsUiState(
+            userName = prefs.getUserName(),
+            namePromptDismissed = prefs.isNamePromptDismissed(),
             blurBalances = prefs.getBlurBalances(),
             messageTextSizeSp = prefs.getMessageTextSizeSp(),
             pinnedThreads = prefs.getPinnedThreads(),
@@ -621,6 +625,18 @@ class SmsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeSettings() {
         _uiState.update { it.copy(showSettings = false) }
+    }
+
+    fun saveUserName(rawName: String) {
+        val clean = rawName.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+        if (clean.isEmpty()) return
+        prefs.setUserName(clean)
+        _uiState.update { it.copy(userName = clean, namePromptDismissed = false) }
+    }
+
+    fun dismissNamePrompt() {
+        prefs.setNamePromptDismissed(true)
+        _uiState.update { it.copy(namePromptDismissed = true) }
     }
 
     fun toggleBlurBalances() {
