@@ -17,6 +17,7 @@ import android.provider.Telephony
 import android.telephony.SubscriptionManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import com.sms.app.MainActivity
@@ -24,6 +25,7 @@ import com.sms.app.R
 import com.sms.app.data.SmsPreferences
 import com.sms.app.model.AddressUtils
 import com.sms.app.model.MessageDirection
+import com.sms.app.model.OtpCodeExtractor
 import com.sms.app.model.SimSlot
 import com.sms.app.model.SmsMessageItem
 import com.sms.app.mpesa.MpesaBalanceParser
@@ -244,7 +246,7 @@ internal object IncomingSmsHandler {
             putString(EXTRA_OPEN_ADDRESS, sender)
         }
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notificationBuilder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_chat)
             .setContentTitle(title)
             .setContentText(safeBody)
@@ -254,13 +256,64 @@ internal object IncomingSmsHandler {
             .setExtras(notifExtras)
             .setAutoCancel(true)
             .setContentIntent(openPending)
-            .addAction(0, "Mark as read", markReadPending)
-            .build()
+
+        // Inline direct reply action for replyable personal numbers
+        if (AddressUtils.isReplyable(sender)) {
+            val remoteInput = RemoteInput.Builder(NotificationActionReceiver.KEY_TEXT_REPLY)
+                .setLabel("Reply")
+                .build()
+            val replyIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+                action = NotificationActionReceiver.ACTION_DIRECT_REPLY
+                putExtra(EXTRA_OPEN_ADDRESS, sender)
+                putExtra(EXTRA_THREAD_KEY, threadKey)
+                putExtra(EXTRA_OPEN_SIM_SLOT, simSlot.slotNumber)
+            }
+            val replyFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val replyPending = PendingIntent.getBroadcast(
+                context,
+                threadKey.hashCode() + 67,
+                replyIntent,
+                replyFlags
+            )
+            val replyAction = NotificationCompat.Action.Builder(
+                0,
+                "Reply",
+                replyPending
+            )
+                .addRemoteInput(remoteInput)
+                .setAllowGeneratedReplies(true)
+                .build()
+            notificationBuilder.addAction(replyAction)
+        }
+
+        // Quick OTP copy action when message contains a verification code
+        val otpCode = OtpCodeExtractor.extractOtpCode(sender, body)
+        if (otpCode != null) {
+            val copyIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+                action = NotificationActionReceiver.ACTION_COPY_OTP
+                putExtra(EXTRA_OPEN_ADDRESS, sender)
+                putExtra(EXTRA_THREAD_KEY, threadKey)
+                putExtra(NotificationActionReceiver.EXTRA_OTP_CODE, otpCode)
+            }
+            val copyPending = PendingIntent.getBroadcast(
+                context,
+                threadKey.hashCode() + 97,
+                copyIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            notificationBuilder.addAction(0, "Copy $otpCode", copyPending)
+        }
+
+        notificationBuilder.addAction(0, "Mark as read", markReadPending)
 
         NotificationManagerCompat.from(context).notify(
             notificationTag(threadKey),
             threadKey.hashCode(),
-            notification
+            notificationBuilder.build()
         )
     }
 

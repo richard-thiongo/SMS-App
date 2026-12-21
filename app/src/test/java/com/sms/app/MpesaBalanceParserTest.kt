@@ -3,6 +3,8 @@ package com.sms.app
 import com.sms.app.model.AddressUtils
 import com.sms.app.model.HomeTab
 import com.sms.app.model.MessageDirection
+import com.sms.app.model.OtpCodeExtractor
+import com.sms.app.model.SimCardInfo
 import com.sms.app.model.SimSlot
 import com.sms.app.model.SmsMessageItem
 import com.sms.app.model.TimeFormatter
@@ -10,6 +12,7 @@ import com.sms.app.mpesa.MpesaBalanceParser
 import com.sms.app.ui.SmsUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
@@ -163,5 +166,72 @@ class MpesaBalanceParserTest {
         val archivedRows = state.rowsForTab(HomeTab.ARCHIVED)
         assertEquals(1, archivedRows.size)
         assertEquals("Carol", archivedRows[0].displayName)
+    }
+
+    @Test
+    fun adaptsTabsAndSimChooserForSingleDualAndNoSimPhones() {
+        val sim1Info = SimCardInfo(SimSlot.SIM_1, 1, "Safaricom", null)
+        val sim2Info = SimCardInfo(SimSlot.SIM_2, 2, "Airtel", null)
+
+        val dualSimState = SmsUiState(simCards = listOf(sim1Info, sim2Info))
+        assertEquals(listOf(HomeTab.SIM_1, HomeTab.SIM_2, HomeTab.ARCHIVED), dualSimState.availableHomeTabs)
+        assertTrue(dualSimState.shouldShowSimChooser)
+
+        val sim1OnlyState = SmsUiState(simCards = listOf(sim1Info))
+        assertEquals(listOf(HomeTab.SIM_1, HomeTab.ARCHIVED), sim1OnlyState.availableHomeTabs)
+        assertFalse(sim1OnlyState.shouldShowSimChooser)
+
+        val sim2OnlyState = SmsUiState(simCards = listOf(sim2Info))
+        assertEquals(listOf(HomeTab.SIM_2, HomeTab.ARCHIVED), sim2OnlyState.availableHomeTabs)
+        assertFalse(sim2OnlyState.shouldShowSimChooser)
+
+        val noSimState = SmsUiState(simCards = emptyList())
+        assertEquals(listOf(HomeTab.SIM_1, HomeTab.ARCHIVED), noSimState.availableHomeTabs)
+        assertFalse(noSimState.shouldShowSimChooser)
+    }
+
+    @Test
+    fun extractsOtpCodesAndIgnoresCurrencyAndYears() {
+        assertEquals("482913", OtpCodeExtractor.extractOtpCode("GOOGLE", "Your OTP is 482913. Do not share."))
+        assertEquals("123456", OtpCodeExtractor.extractOtpCode("BANK", "123456 is your verification code."))
+        assertEquals("9042", OtpCodeExtractor.extractOtpCode("APP", "Code: 9042 expires in 5 minutes."))
+        assertNull(
+            OtpCodeExtractor.extractOtpCode(
+                "MPESA",
+                "UC12AB34CD Confirmed. Ksh1,250.00 sent on 18/12/2026. New M-PESA balance is Ksh45,670.50."
+            )
+        )
+    }
+
+    @Test
+    fun formatsDateHeadersAndDetectsSameCalendarDay() {
+        val tz = TimeZone.getTimeZone("UTC")
+        val now = Calendar.getInstance(tz, Locale.US).apply {
+            set(2026, Calendar.DECEMBER, 21, 18, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val earlierToday = Calendar.getInstance(tz, Locale.US).apply {
+            set(2026, Calendar.DECEMBER, 21, 8, 15, 0)
+        }.timeInMillis
+
+        val yesterday = Calendar.getInstance(tz, Locale.US).apply {
+            set(2026, Calendar.DECEMBER, 20, 23, 59, 0)
+        }.timeInMillis
+
+        val dec4 = Calendar.getInstance(tz, Locale.US).apply {
+            set(2026, Calendar.DECEMBER, 4, 15, 0, 0)
+        }.timeInMillis
+
+        val dec4LastYear = Calendar.getInstance(tz, Locale.US).apply {
+            set(2025, Calendar.DECEMBER, 4, 15, 0, 0)
+        }.timeInMillis
+
+        assertTrue(TimeFormatter.isSameCalendarDay(now, earlierToday, tz, Locale.US))
+        assertFalse(TimeFormatter.isSameCalendarDay(now, yesterday, tz, Locale.US))
+        assertEquals("Today", TimeFormatter.formatDateHeader(earlierToday, now, tz, Locale.US))
+        assertEquals("Yesterday", TimeFormatter.formatDateHeader(yesterday, now, tz, Locale.US))
+        assertEquals("Dec 4", TimeFormatter.formatDateHeader(dec4, now, tz, Locale.US))
+        assertEquals("Dec 4, 2025", TimeFormatter.formatDateHeader(dec4LastYear, now, tz, Locale.US))
     }
 }

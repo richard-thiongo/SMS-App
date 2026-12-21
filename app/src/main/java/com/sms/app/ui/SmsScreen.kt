@@ -1,6 +1,8 @@
 package com.sms.app.ui
 
+import android.content.ClipData
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -9,6 +11,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,6 +60,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,11 +80,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
@@ -99,6 +104,7 @@ import com.sms.app.model.ContactEntry
 import com.sms.app.model.ConversationRow
 import com.sms.app.model.HomeTab
 import com.sms.app.model.MessageDirection
+import com.sms.app.model.OtpCodeExtractor
 import com.sms.app.model.SendStatus
 import com.sms.app.model.SimCardInfo
 import com.sms.app.model.SimSlot
@@ -238,7 +244,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.HomeInboxContent(
     onRequestPermissions: () -> Unit,
     onDismissStatusNotice: () -> Unit
 ) {
-    val tabs = remember { HomeTab.entries }
+    val tabs = state.availableHomeTabs
     val pagerState = rememberPagerState(
         initialPage = tabs.indexOf(state.selectedHomeTab).coerceAtLeast(0),
         pageCount = { tabs.size }
@@ -247,7 +253,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.HomeInboxContent(
 
     var selectedThreadKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    LaunchedEffect(pagerState) {
+    LaunchedEffect(pagerState, tabs) {
         snapshotFlow { pagerState.currentPage }
             .distinctUntilChanged()
             .collect { page ->
@@ -256,14 +262,15 @@ private fun androidx.compose.foundation.layout.ColumnScope.HomeInboxContent(
             }
     }
 
-    LaunchedEffect(state.selectedHomeTab) {
+    LaunchedEffect(state.selectedHomeTab, tabs) {
         val targetIndex = tabs.indexOf(state.selectedHomeTab)
         if (targetIndex >= 0 && targetIndex != pagerState.currentPage) {
             pagerState.scrollToPage(targetIndex)
         }
     }
 
-    val currentTab = tabs[pagerState.currentPage]
+    val safePageIndex = pagerState.currentPage.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+    val currentTab = tabs[safePageIndex]
     val allVisibleRows = state.rowsForTab(currentTab)
     val selectedRows = allVisibleRows.filter { it.threadKey in selectedThreadKeys }
 
@@ -963,24 +970,41 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
     val activeRow = state.activeConversation
     val isNew = state.isNewComposeMode
     val canReply = isNew || (activeRow?.canReply ?: AddressUtils.isReplyable(state.recipientInput))
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
+    val copyPlainText: (String, String) -> Unit = { label, text ->
+        coroutineScope.launch {
+            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, text)))
+        }
+    }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
 
     var selectedMessageIds by remember(state.activeThreadKey) { mutableStateOf<Set<String>>(emptySet()) }
+    var copiedOtpMessageId by remember(state.activeThreadKey) { mutableStateOf<String?>(null) }
     var showSimChooserModal by remember(state.activeThreadKey) { mutableStateOf(false) }
     var pendingShowSimChooser by remember(state.activeThreadKey) { mutableStateOf(false) }
     var pendingResendMessage by remember(state.activeThreadKey) { mutableStateOf<SmsMessageItem?>(null) }
 
+    LaunchedEffect(copiedOtpMessageId) {
+        if (copiedOtpMessageId != null) {
+            delay(1800L)
+            copiedOtpMessageId = null
+        }
+    }
+
     val threadMessages = state.activeThreadMessages
     val selectedMessages = threadMessages.filter { it.id in selectedMessageIds }
+    val singleSimFallbackSlot = state.simCards.firstOrNull()?.slot ?: state.sendSimSlot
 
     val effectiveRecipient = (activeRow?.address ?: state.recipientInput).trim()
     val requestSendModal = {
         if (effectiveRecipient.isEmpty() || state.messageInput.trim().isEmpty()) {
             onSendWithSim(null)
+        } else if (!state.shouldShowSimChooser) {
+            onSendWithSim(singleSimFallbackSlot)
         } else {
             focusManager.clearFocus(force = true)
             keyboardController?.hide()
@@ -1007,13 +1031,17 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
     }
 
     val openResendChooser: (SmsMessageItem) -> Unit = { failed ->
-        focusManager.clearFocus(force = true)
-        keyboardController?.hide()
-        pendingResendMessage = failed
-        if (isImeVisible) {
-            pendingShowSimChooser = true
+        if (!state.shouldShowSimChooser) {
+            onResendWithSim(failed, singleSimFallbackSlot)
         } else {
-            showSimChooserModal = true
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+            pendingResendMessage = failed
+            if (isImeVisible) {
+                pendingShowSimChooser = true
+            } else {
+                showSimChooserModal = true
+            }
         }
     }
 
@@ -1195,6 +1223,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
                         val listState = rememberLazyListState()
                         val newestMessageId = threadMessages.firstOrNull()?.id
                         var lastNewestId by remember(state.activeThreadKey) { mutableStateOf(newestMessageId) }
+                        val showJumpToBottom by remember {
+                            derivedStateOf { listState.firstVisibleItemIndex > 1 }
+                        }
 
                         LaunchedEffect(state.activeThreadKey, newestMessageId) {
                             if (newestMessageId != null && newestMessageId != lastNewestId) {
@@ -1216,14 +1247,27 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
                             ),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            items(
+                            itemsIndexed(
                                 items = threadMessages,
-                                key = { it.id }
-                            ) { message ->
+                                key = { _, item -> item.id }
+                            ) { index, message ->
                                 val isMsgSelectionMode = selectedMessageIds.isNotEmpty()
                                 val isMsgSelected = message.id in selectedMessageIds
                                 val isUnreadHighlight = message.isUnread || message.id in state.justOpenedUnreadIds
                                 val msgUnblurred = !state.blurBalances || message.id in state.unblurredMessageIds
+                                val olderMessage = threadMessages.getOrNull(index + 1)
+                                val showDateHeader = olderMessage == null ||
+                                    !TimeFormatter.isSameCalendarDay(
+                                        message.timestampMillis,
+                                        olderMessage.timestampMillis
+                                    )
+                                val otpCode = remember(message.id, message.body, message.direction) {
+                                    if (message.direction == MessageDirection.INCOMING) {
+                                        OtpCodeExtractor.extractOtpCode(message.address, message.body)
+                                    } else {
+                                        null
+                                    }
+                                }
                                 val onMsgClick: () -> Unit = {
                                     if (isMsgSelectionMode) {
                                         val next = selectedMessageIds.toMutableSet()
@@ -1237,12 +1281,22 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
                                     selectedMessageIds = next
                                 }
 
-                                Box(
-                                    modifier = Modifier.animateItem(
-                                        fadeInSpec = tween(durationMillis = 220),
-                                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                                    )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem(
+                                            fadeInSpec = tween(durationMillis = 220),
+                                            placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                        ),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    if (showDateHeader) {
+                                        DateHeaderLabel(
+                                            label = TimeFormatter.formatDateHeader(message.timestampMillis),
+                                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                                        )
+                                    }
+
                                     if (canReply) {
                                         ChatMessageBubble(
                                             message = message,
@@ -1251,6 +1305,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
                                             isSelected = isMsgSelected,
                                             isUnreadHighlight = isUnreadHighlight,
                                             isUnblurred = msgUnblurred,
+                                            otpCode = otpCode,
+                                            isOtpCopied = copiedOtpMessageId == message.id,
+                                            onCopyOtp = { code ->
+                                                copyPlainText("OTP", code)
+                                                copiedOtpMessageId = message.id
+                                            },
                                             onClick = {
                                                 if (isMsgSelectionMode) {
                                                     onMsgClick()
@@ -1269,12 +1329,45 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
                                             isSelected = isMsgSelected,
                                             isUnreadHighlight = isUnreadHighlight,
                                             isUnblurred = msgUnblurred,
+                                            otpCode = otpCode,
+                                            isOtpCopied = copiedOtpMessageId == message.id,
+                                            onCopyOtp = { code ->
+                                                copyPlainText("OTP", code)
+                                                copiedOtpMessageId = message.id
+                                            },
                                             onClick = onMsgClick,
                                             onToggleBlur = { onToggleBalanceBlur(message.id) },
                                             onLongPress = onMsgLongPress
                                         )
                                     }
                                 }
+                            }
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showJumpToBottom,
+                            enter = fadeIn(animationSpec = tween(180)),
+                            exit = fadeOut(animationSpec = tween(180)),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 12.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x99121313))
+                                    .clickable {
+                                        coroutineScope.launch {
+                                            listState.animateScrollToItem(0)
+                                        }
+                                    }
+                            ) {
+                                DownArrowIcon(
+                                    color = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
                     }
@@ -1346,7 +1439,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
                         icon = PanelActionIcon.COPY,
                         onClick = {
                             val combined = selectedMessages.joinToString("\n\n") { it.body }
-                            clipboard.setText(AnnotatedString(combined))
+                            copyPlainText("SMS", combined)
                             selectedMessageIds = emptySet()
                         }
                     )
@@ -1468,6 +1561,9 @@ private fun ChatMessageBubble(
     isSelected: Boolean,
     isUnreadHighlight: Boolean,
     isUnblurred: Boolean,
+    otpCode: String?,
+    isOtpCopied: Boolean,
+    onCopyOtp: (String) -> Unit,
     onClick: () -> Unit,
     onToggleBlur: () -> Unit,
     onLongPress: () -> Unit
@@ -1540,6 +1636,14 @@ private fun ChatMessageBubble(
                         fontSizeSp = textSizeSp
                     )
 
+                    if (otpCode != null) {
+                        OtpCopyPill(
+                            code = otpCode,
+                            isCopied = isOtpCopied,
+                            onClick = { onCopyOtp(otpCode) }
+                        )
+                    }
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1595,6 +1699,9 @@ private fun ReadOnlyBroadcastCard(
     isSelected: Boolean,
     isUnreadHighlight: Boolean,
     isUnblurred: Boolean,
+    otpCode: String?,
+    isOtpCopied: Boolean,
+    onCopyOtp: (String) -> Unit,
     onClick: () -> Unit,
     onToggleBlur: () -> Unit,
     onLongPress: () -> Unit
@@ -1645,6 +1752,14 @@ private fun ReadOnlyBroadcastCard(
                     onToggleBlur = onToggleBlur,
                     fontSizeSp = textSizeSp
                 )
+
+                if (otpCode != null) {
+                    OtpCopyPill(
+                        code = otpCode,
+                        isCopied = isOtpCopied,
+                        onClick = { onCopyOtp(otpCode) }
+                    )
+                }
 
                 Text(
                     text = formatTimestamp(message.timestampMillis),
@@ -1826,8 +1941,10 @@ private fun SendWithSimModal(
     onSelectSim: (SimSlot) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sim1Info = simCards.firstOrNull { it.slot == SimSlot.SIM_1 }
-    val sim2Info = simCards.firstOrNull { it.slot == SimSlot.SIM_2 }
+    val availableSims = simCards.filter { it.slot == SimSlot.SIM_1 || it.slot == SimSlot.SIM_2 }
+        .ifEmpty {
+            listOf(SimCardInfo(SimSlot.SIM_1, -1, SimSlot.SIM_1.label, null))
+        }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -1879,19 +1996,14 @@ private fun SendWithSimModal(
                     )
                 }
 
-                SimModalChoiceRow(
-                    slot = SimSlot.SIM_1,
-                    simInfo = sim1Info,
-                    isPreferred = preferredSlot == SimSlot.SIM_1,
-                    onClick = { onSelectSim(SimSlot.SIM_1) }
-                )
-
-                SimModalChoiceRow(
-                    slot = SimSlot.SIM_2,
-                    simInfo = sim2Info,
-                    isPreferred = preferredSlot == SimSlot.SIM_2,
-                    onClick = { onSelectSim(SimSlot.SIM_2) }
-                )
+                availableSims.forEach { simInfo ->
+                    SimModalChoiceRow(
+                        slot = simInfo.slot,
+                        simInfo = simInfo,
+                        isPreferred = preferredSlot == simInfo.slot,
+                        onClick = { onSelectSim(simInfo.slot) }
+                    )
+                }
 
                 Box(
                     contentAlignment = Alignment.Center,
@@ -2087,6 +2199,40 @@ private fun SendTelegramButton(onClick: () -> Unit) {
             )
         }
     }
+}
+
+@Composable
+private fun DateHeaderLabel(
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = label,
+        color = GlassTextSecondary,
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.Medium,
+        style = TextStyle(
+            shadow = Shadow(
+                color = Color(0xB8000000),
+                offset = Offset(0f, 1f),
+                blurRadius = 4f
+            )
+        ),
+        modifier = modifier.padding(top = 6.dp, bottom = 2.dp)
+    )
+}
+
+@Composable
+private fun OtpCopyPill(
+    code: String,
+    isCopied: Boolean,
+    onClick: () -> Unit
+) {
+    GlassPill(
+        text = if (isCopied) "Copied $code" else "Copy $code",
+        isSelected = isCopied,
+        onClick = onClick
+    )
 }
 
 private fun timeOfDayGreeting(): String {

@@ -7,40 +7,48 @@
 ![AGP](https://img.shields.io/badge/AGP-9.0.1-0F9D58?style=for-the-badge)
 ![Material 3](https://img.shields.io/badge/Material%203-Glassmorphism-FF0000?style=for-the-badge)
 
-A single-screen, glassmorphism-styled Android SMS client built with Kotlin and Jetpack Compose. Designed for dual-SIM phones with M-Pesa balance privacy blurring, gesture-driven controls, and full Default SMS app (`ROLE_SMS`) support.
+A single-screen, glassmorphism-styled Android SMS client built with Kotlin and Jetpack Compose. Designed for dual-SIM and single-SIM phones with M-Pesa balance privacy blurring, quick OTP copying, inline notification replies, and full Default SMS app (`ROLE_SMS`) support.
 
 ---
 
 ## Features
 
-### Dual-SIM Messaging & Filtering
-- **SIM 1 / SIM 2 Differentiation**: Automatically resolves subscription IDs and slot indices via `SubscriptionManager` for both incoming and outgoing SMS.
-- **Swipeable Stretchy Tabs**: Drag horizontally across **SIM 1**, **SIM 2**, and **Archived** using `HorizontalPager` synced to a containerless stretchy pill indicator (`StretchyFilterBar`), while keeping `main_bg` stationary underneath.
+### Dual-SIM & Single-SIM Messaging
+- **Automatic SIM Detection**: Resolves subscription IDs, carrier names, and slot indices via `SubscriptionManager` for incoming and outgoing SMS.
+- **Adaptive Swipeable Tabs**: Drag horizontally across active SIM tabs and **Archived** using `HorizontalPager` synced to a containerless stretchy pill indicator (`StretchyFilterBar`), while keeping `main_bg` stationary underneath. Single-SIM phones automatically hide the unused SIM tab (SIM 2-only devices open directly onto SIM 2).
 - **Round Unread Tab Badges**: Displays centered circular unread message counts on each tab.
-- **Backgroundless SIM Selector**: Inside replyable chat threads, switch between **SIM 1** and **SIM 2** directly above the message composer without enclosing boxes.
+- **SIM Chooser Modal (Dual-SIM)**: Sending or resending dismisses the keyboard first, then opens a **"You are sending with ?"** modal listing only active SIM slots. Single-SIM devices bypass the modal and send directly.
+- **Reliable Send & Resend**: Manifest-registered `SmsSentStatusReceiver` tracks sent/delivery outcomes by canonical `content://sms/<id>` URI (including multipart SMS). Failed messages show a plain red `Failed` label with no background; tapping a failed message triggers resend.
 
-### M-Pesa & Financial Balance Privacy
-- **Default Balance Blurring**: `MpesaBalanceParser` detects M-Pesa, M-Shwari, Fuliza, and Pochi la Biashara messages and locates balance and limit amounts (`Ksh`, `KES`, `Tsh`, `USh`, `USD`, etc.).
-- **Quick Reveal Controls**: Double-tap a message (or tap the blurred balance pill directly) to toggle blur on an individual message, or use the global **Blur** switch in Settings.
-- **Notification Redaction**: Automatically masks balances with `[Balance Hidden]` in incoming notification previews.
+### Privacy & OTP Tools
+- **M-Pesa Balance Blurring**: `MpesaBalanceParser` detects M-Pesa, M-Shwari, Fuliza, and Pochi la Biashara messages and blurs balance/limit amounts (`Ksh`, `KES`, `Tsh`, `USh`, `USD`, etc.) by default. Double-tap a message, tap the blurred pill, or toggle the global **Blur** switch in Settings to reveal.
+- **Notification Redaction**: Incoming notification previews mask balances with `[Balance Hidden]`.
+- **Quick OTP Copy**: `OtpCodeExtractor` detects 4–8 digit verification/OTP codes (supporting formats like `Your OTP is 482913`, `123456 is your verification code`, and `Code: 9042`) while ignoring currency amounts, calendar years, and date fragments. Displays a tap-to-copy pill below incoming messages and a **`Copy <code>`** action in the notification shade.
+
+### Notifications & Direct Reply
+- **Inline Reply (`RemoteInput`)**: Replyable senders (`AddressUtils.isReplyable`) include a **`Reply`** action straight from the notification shade using the SIM slot the message arrived on (handled via `goAsync()` in `NotificationActionReceiver`).
+- **Action Buttons**: Includes **`Mark as read`** and **`Copy <code>`** (when an OTP is detected).
+- **Deep-Linking & Auto-Dismiss**: Tapping a notification opens that sender's conversation directly, highlights newly opened unread messages, and clears that thread's notification automatically.
+- **Clean Vector Icon**: Notifications use a single `24dp` monochrome chat vector (`ic_notification_chat`) with no duplicate large icon.
 
 ### Glassmorphism Single-Screen UI
-- **Wallpaper-Synced Frosted Glass**: `GlassWallpaperRoot` and `GlassSurface` render a real-time position-aligned blur of `main_bg` directly beneath standalone floating components.
-- **Time-Aware Greeting**: Greets by time of day (`Good morning`, `Good afternoon`, `Good evening`) with a subtle endless neon gradient on the name.
-- **Containerless Home & Settings**: Home rows float directly on `main_bg` separated by subtle horizontal dividers; unopened conversations are highlighted with a translucent `#FF0000` gradient fading to transparent.
+- **Wallpaper-Synced Frosted Glass**: `GlassWallpaperRoot` and `GlassSurface` render a real-time position-aligned blur of `main_bg` with a subtle contrast veil for readable text across the home screen and threads.
+- **Time-Aware Greeting**: Greets by time of day (`Good morning`, `Good afternoon`, `Good evening`) with a subtle continuous neon gradient on the name.
+- **Containerless Home & Settings**: Conversation rows float directly over `main_bg` separated by subtle dividers; unopened threads use a translucent `#FF0000` fade. Settings has no enclosing card containers.
 - **Replyable vs. Broadcast Threads**:
-  - Personal/phone-number contacts open as left/right chat bubbles with send/delivery status and reply composer.
-  - Alphanumeric service senders and shortcodes (e.g., `MPESA`, `Safaricom`, `40400`) render as borderless single cards with replies disabled.
-- **Smart Relative Timestamps**: `TimeFormatter` displays `Now`, minutes (`14m`), hours (`3h`), `Yesterday`, and dates (`Dec 4`).
+  - Personal/phone-number contacts render as left/right chat bubbles with send/delivery status and an enlarged reply composer.
+  - Alphanumeric senders and shortcodes (e.g., `MPESA`, `Safaricom`, `40400`) render as borderless cards with replies disabled.
+- **Date Headers, Auto-Scroll & Jump-to-Bottom**: Long threads display `Today`, `Yesterday`, and `MMM d` (`Dec 4`, `Dec 4, 2025`) date headers, animate new messages into view, and show a borderless circular down arrow when scrolled up to jump back to the newest message.
+- **Smart Relative Timestamps**: `TimeFormatter` formats list timestamps as `Now`, minutes (`14m`), hours (`3h`), `Yesterday`, or dates (`Dec 4`).
 
 ### Gestures, Multi-Select & Thread Management
-- **Long-Press Multi-Select & Right Icon Rail**: Holding any Home row or thread message reveals side selection checkboxes with ticks and a vertical icon-only action rail on the right edge:
-  - **Home**: Pin / Unpin (with backgroundless pin icon), Archive / Unarchive (with `SIM 1` / `SIM 2` labels inside Archived), Mark as Read, Block Spam source, Delete, and Clear selection.
-  - **Inside Thread**: Copy text, Unblur / Blur balance, Delete message(s), and Clear selection.
-- **Pinch-to-Zoom & Curved Text Size Dial**: Two-finger pinch anywhere inside a message thread scales message text size (`11sp`–`28sp`), synced with the draggable rotary arc ruler (`CurvedTextSizeDial`) in Settings.
-- **Compose & Contact Browsing**: Tap the floating chat-plus button to type a name/number, filter phone contacts inline, or launch the system contact picker (`ActivityResultContracts.PickContact`).
-- **Notification Deep-Linking**: Tapping an SMS notification redirects straight into that sender's conversation thread and highlights newly opened unread messages.
-- **Splash Permission Gate**: A minimal splash screen (`SimpleSplashScreen`) waits for initial permission checks and inbox loading before showing the Home screen.
+- **Long-Press Multi-Select & Right Icon Rail**: Holding Home rows or thread messages reveals selection checkboxes and a vertical icon-only action rail on the right edge:
+  - **Home**: Pin / Unpin (backgroundless pin icon), Archive / Unarchive (shows `SIM 1` / `SIM 2` labels inside Archived), Mark as Read, Block Spam source, Delete, and Clear selection.
+  - **Inside Thread**: Resend (for a single failed message), Copy text (via `LocalClipboard` + `ClipEntry`), Unblur / Blur balance, Delete message(s), and Clear selection.
+- **Pinch-to-Zoom & Curved Text Size Dial**: Two-finger pinch inside threads scales text size (`11sp`–`28sp`), synced with the draggable rotary arc dial (`CurvedTextSizeDial`) in Settings.
+- **Compose & Contact Browsing**: Tap the floating chat-plus button to type a name/number, filter inline contacts, or launch the system contact picker (`ActivityResultContracts.PickContact`).
+- **Splash Permission Gate**: `SimpleSplashScreen` holds until initial permission checks and inbox loading finish so an empty banner never flashes on launch.
+- **Bounded Preferences**: `SmsPreferences` caps persisted read/deleted message ID lists at 500 entries (with automatic migration from legacy `StringSet` keys).
 
 ---
 
@@ -52,9 +60,9 @@ A single-screen, glassmorphism-styled Android SMS client built with Kotlin and J
 | UI Toolkit | Jetpack Compose (BOM `2025.05.00`), Material 3 |
 | Architecture | Single-Activity (`ComponentActivity`) + `AndroidViewModel` + `StateFlow` |
 | Async | Kotlin Coroutines (`Dispatchers.IO`, `Dispatchers.Default`) |
-| Telephony & OS | `SmsManager`, `SubscriptionManager`, `RoleManager` (`ROLE_SMS`), `Telephony.Sms`, `ContactsContract` |
-| Persistence | `SharedPreferences` (`SmsPreferences`) |
-| Build System | Gradle `9.4.1`, Android Gradle Plugin `9.0.1`, Java 17 toolchain |
+| Telephony & OS | `SmsManager`, `SubscriptionManager`, `RoleManager` (`ROLE_SMS`), `Telephony.Sms`, `ContactsContract`, `RemoteInput` |
+| Persistence | `SharedPreferences` (`SmsPreferences`, bounded ID tracking) |
+| Build System | Gradle `9.4.1`, Android Gradle Plugin `9.0.1`, Java 17 target |
 | SDK Targets | `minSdk 26` (Android 8.0), `compileSdk 36`, `targetSdk 36` |
 | Testing | JUnit 4 (`4.13.2`), AndroidX JUnit, Espresso |
 
@@ -70,33 +78,40 @@ SMS/
 │       ├── main/
 │       │   ├── AndroidManifest.xml
 │       │   ├── java/com/sms/app/
-│       │   │   ├── MainActivity.kt                  # Single activity, permissions, role & intent handling
+│       │   │   ├── MainActivity.kt                  # Single activity, permissions, ROLE_SMS & deep links
 │       │   │   ├── data/
-│       │   │   │   └── SmsPreferences.kt            # Blur, text size, pins, archives, spam, deleted/read state
+│       │   │   │   └── SmsPreferences.kt            # Blur, text size, pins, archives, spam & bounded read/deleted lists
 │       │   │   ├── model/
+│       │   │   │   ├── OtpCodeExtractor.kt          # 4-8 digit OTP/verification code extractor
 │       │   │   │   ├── SmsModels.kt                 # SIM, message, conversation, contact & address utilities
-│       │   │   │   └── TimeFormatter.kt             # Smart timestamp formatter (Now / m / h / Yesterday / MMM d)
+│       │   │   │   └── TimeFormatter.kt             # Relative timestamps, date headers & same-day checks
 │       │   │   ├── mpesa/
 │       │   │   │   └── MpesaBalanceParser.kt        # M-Pesa balance span detection & notification redaction
 │       │   │   ├── telephony/
 │       │   │   │   ├── HeadlessSmsSendService.kt    # Quick-reply service for ROLE_SMS eligibility
 │       │   │   │   ├── MmsWapPushReceiver.kt        # WAP push receiver for ROLE_SMS eligibility
-│       │   │   │   ├── SmsDeliverReceiver.kt        # Default SMS incoming handler + deep-link notifications
+│       │   │   │   ├── NotificationActionReceiver.kt# Direct Reply, Copy OTP & Mark-as-Read notification actions
+│       │   │   │   ├── SmsDeliverReceiver.kt        # Default SMS incoming handler & notification builder
 │       │   │   │   ├── SmsEventBus.kt               # Live update bus & transient message cache
 │       │   │   │   ├── SmsReceivedReceiver.kt       # Fallback incoming SMS listener when not default app
-│       │   │   │   └── SmsRepository.kt             # Dual-SIM sending, inbox queries, contacts & read/delete ops
+│       │   │   │   ├── SmsRepository.kt             # Dual-SIM sending, inbox queries, contacts & read/delete ops
+│       │   │   │   └── SmsSentStatusReceiver.kt     # Canonical URI sent/delivery status & multipart failure tracking
 │       │   │   └── ui/
-│       │   │       ├── GlassBackdrop.kt             # main_bg renderer & real-time backdrop-aligned blur
-│       │   │       ├── SmsScreen.kt                 # Home, Settings, Compose & Thread screens
-│       │   │       ├── SmsViewModel.kt              # Unread counts, tab filtering, actions & state management
-│       │   │       ├── SmsWidgets.kt                # StretchyFilterBar, CurvedTextSizeDial, icon rail & icons
-│       │   │       └── theme/Theme.kt               # #FF0000 opacity palette & Material 3 color scheme
+│       │   │       ├── GlassBackdrop.kt             # main_bg renderer, contrast veil & aligned blur
+│       │   │       ├── SmsScreen.kt                 # Home, Settings, Compose, Thread, OTP pill & SIM modal
+│       │   │       ├── SmsViewModel.kt              # Adaptive tabs, unread counts, actions & state management
+│       │   │       ├── SmsWidgets.kt                # StretchyFilterBar, CurvedTextSizeDial, icon rail & vector icons
+│       │   │       └── theme/Theme.kt               # #FF0000 opacity palette & readable Material 3 typography colors
 │       │   └── res/
-│       │       ├── drawable/                        # Adaptive launcher foreground & background
+│       │       ├── drawable/
+│       │       │   ├── ic_launcher_background.xml   # Solid #FF0000 adaptive icon background
+│       │       │   ├── ic_launcher_foreground.xml   # White chat bubble launcher foreground
+│       │       │   └── ic_notification_chat.xml     # Monochrome 24dp notification chat icon
 │       │       ├── drawable-nodpi/main_bg.jpg       # Full-screen wallpaper backdrop
-│       │       └── mipmap-*/                        # Chat-icon launcher PNGs and adaptive XML
+│       │       ├── mipmap-*/                        # ic_sms_launcher & ic_sms_launcher_round icons
+│       │       └── values/                          # strings.xml & themes.xml
 │       └── test/java/com/sms/app/
-│           └── MpesaBalanceParserTest.kt            # Unit tests for parser, SIM slots, addresses, time & state
+│           └── MpesaBalanceParserTest.kt            # Unit tests (M-Pesa, OTP, SIM tabs, addresses, time & dates)
 ├── gradle/libs.versions.toml
 ├── build.gradle.kts
 ├── settings.gradle.kts
@@ -108,7 +123,7 @@ SMS/
 ## Permissions
 
 Declared in [AndroidManifest.xml](app/src/main/AndroidManifest.xml):
-- `READ_SMS`, `RECEIVE_SMS`, `SEND_SMS`, `RECEIVE_MMS` — Read, receive, and send SMS messages and support Default SMS app role.
+- `READ_SMS`, `RECEIVE_SMS`, `SEND_SMS`, `RECEIVE_MMS` — Read, receive, and send SMS messages and qualify for Default SMS app (`ROLE_SMS`).
 - `READ_PHONE_STATE`, `READ_PHONE_NUMBERS` — Differentiate active SIM 1 and SIM 2 subscriptions and carrier names.
 - `READ_CONTACTS` — Resolve sender display names and browse contacts when composing.
 - `POST_NOTIFICATIONS` — Show incoming SMS notifications on Android 13+.
@@ -119,8 +134,8 @@ Declared in [AndroidManifest.xml](app/src/main/AndroidManifest.xml):
 
 ### Prerequisites
 - Android Studio or Android SDK (`compileSdk 36`, `build-tools 36+`)
-- JDK 17+ (project `gradle.properties` points `org.gradle.java.home` to Android Studio's JBR)
-- Connected Android device with USB Debugging enabled (for dual-SIM hardware testing)
+- JDK 17+ (`gradle.properties` points `org.gradle.java.home` to Android Studio's JBR)
+- Connected Android device with USB Debugging enabled
 
 ### Build, Test & Run on Device (PowerShell)
 
@@ -129,17 +144,19 @@ Declared in [AndroidManifest.xml](app/src/main/AndroidManifest.xml):
    .\gradlew.bat testDebugUnitTest assembleDebug
    ```
 
-2. **Install onto a connected phone and launch:**
+2. **Install onto a connected phone without losing data and launch:**
    ```powershell
-   .\gradlew.bat installDebug
-   & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell am start -n com.sms.app/.MainActivity
+   $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+   & $adb install -r "app\build\outputs\apk\debug\app-debug.apk"
+   & $adb shell am start -n com.sms.app/.MainActivity
    ```
 
 3. **Stream live app logs from your phone:**
    ```powershell
-   $appPid = & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell pidof com.sms.app
-   & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" logcat --pid=$appPid
+   $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+   $appPid = & $adb shell pidof com.sms.app
+   & $adb logcat --pid=$appPid
    ```
 
-4. **Set as Default SMS App (optional, recommended):**
-   Open **Settings** (top-left gear icon) inside the app and tap **Set Default** so the app manages the system SMS inbox directly and displays tap-to-open notifications.
+4. **Set as Default SMS App (recommended):**
+   Open **Settings** (top-left gear icon) inside the app and tap **Set Default** so the app handles incoming SMS, inline replies, and notifications directly.

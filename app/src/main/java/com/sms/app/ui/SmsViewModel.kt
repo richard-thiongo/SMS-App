@@ -53,6 +53,32 @@ data class SmsUiState(
     private val nonArchivedMessages: List<SmsMessageItem>
         get() = allMessages.filter { AddressUtils.normalizeKey(it.address) !in archivedThreads }
 
+    val availableHomeTabs: List<HomeTab>
+        get() {
+            val activeSlots = simCards.map { it.slot }.toSet()
+            val hasSim1Messages = nonArchivedMessages.any {
+                it.simSlot == SimSlot.SIM_1 || it.simSlot == SimSlot.UNKNOWN
+            }
+            val hasSim2Messages = nonArchivedMessages.any {
+                it.simSlot == SimSlot.SIM_2
+            }
+            val tabs = mutableListOf<HomeTab>()
+            if (SimSlot.SIM_1 in activeSlots || hasSim1Messages || activeSlots.isEmpty()) {
+                tabs += HomeTab.SIM_1
+            }
+            if (SimSlot.SIM_2 in activeSlots || hasSim2Messages) {
+                tabs += HomeTab.SIM_2
+            }
+            if (tabs.isEmpty()) {
+                tabs += HomeTab.SIM_1
+            }
+            tabs += HomeTab.ARCHIVED
+            return tabs
+        }
+
+    val shouldShowSimChooser: Boolean
+        get() = simCards.size > 1
+
     val sim1UnreadCount: Int
         get() = nonArchivedMessages.count {
             (it.simSlot == SimSlot.SIM_1 || it.simSlot == SimSlot.UNKNOWN) && it.isUnread
@@ -251,7 +277,7 @@ class SmsViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     messages
                 }
-                state.copy(
+                val updatedBase = state.copy(
                     isInitializing = if (finishInitialization) false else state.isInitializing,
                     allMessages = cleanedMessages,
                     contacts = contacts,
@@ -264,6 +290,12 @@ class SmsViewModel(application: Application) : AndroidViewModel(application) {
                     archivedThreads = prefs.getArchivedThreads(),
                     blockedSenders = prefs.getBlockedSenders()
                 )
+                val tabs = updatedBase.availableHomeTabs
+                if (updatedBase.selectedHomeTab !in tabs) {
+                    updatedBase.copy(selectedHomeTab = tabs.first())
+                } else {
+                    updatedBase
+                }
             }
         }
     }

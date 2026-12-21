@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -224,7 +223,6 @@ fun SelectionCheckBox(
 }
 
 enum class PanelActionIcon {
-    SELECT,
     PIN,
     ARCHIVE,
     MARK_READ,
@@ -301,147 +299,6 @@ fun VerticalIconActionRail(
     }
 }
 
-@Immutable
-data class PanelActionItem(
-    val label: String,
-    val icon: PanelActionIcon,
-    val badge: String? = null,
-    val isDestructive: Boolean = false,
-    val isHighlighted: Boolean = false,
-    val onClick: () -> Unit
-)
-
-/**
- * Floating glass menu panel styled after the reference dropdown card:
- * rounded outer frosted panel, optional highlighted top item, clean icon+label rows,
- * and a horizontal divider separating secondary/destructive actions.
- */
-@Composable
-fun FloatingActionPanel(
-    title: String?,
-    primaryActions: List<PanelActionItem>,
-    secondaryActions: List<PanelActionItem>,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.42f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss
-            )
-            .padding(horizontal = 36.dp)
-    ) {
-        GlassSurface(
-            shape = RoundedCornerShape(24.dp),
-            tintColor = Color(0xC4141515),
-            borderBrush = Brush.linearGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.34f),
-                    Color.White.copy(alpha = 0.10f)
-                )
-            ),
-            modifier = Modifier
-                .widthIn(min = 240.dp, max = 310.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                )
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                if (!title.isNullOrBlank()) {
-                    Text(
-                        text = title,
-                        color = GlassTextMuted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-
-                primaryActions.forEach { action ->
-                    ActionPanelRow(action = action)
-                }
-
-                if (secondaryActions.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                            .height(1.dp)
-                            .background(Color.White.copy(alpha = 0.14f))
-                    )
-
-                    secondaryActions.forEach { action ->
-                        ActionPanelRow(action = action)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActionPanelRow(action: PanelActionItem) {
-    val rowBg = when {
-        action.isHighlighted -> Color.White.copy(alpha = 0.13f)
-        else -> Color.Transparent
-    }
-    val contentColor = when {
-        action.isDestructive -> PrimaryRedAccentText
-        else -> GlassTextPrimary
-    }
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(rowBg)
-            .clickable(onClick = action.onClick)
-            .padding(horizontal = 12.dp, vertical = 11.dp)
-    ) {
-        ActionGlyph(
-            icon = action.icon,
-            color = contentColor,
-            modifier = Modifier.size(18.dp)
-        )
-
-        Text(
-            text = action.label,
-            color = contentColor,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f)
-        )
-
-        if (!action.badge.isNullOrBlank()) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(PrimaryRedTint)
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = action.badge,
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun ActionGlyph(
     icon: PanelActionIcon,
@@ -450,24 +307,6 @@ private fun ActionGlyph(
 ) {
     when (icon) {
         PanelActionIcon.PIN -> PinIcon(color = color, modifier = modifier)
-        PanelActionIcon.SELECT -> Canvas(modifier = modifier) {
-            val w = size.width
-            val h = size.height
-            val stroke = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(w * 0.14f, h * 0.14f),
-                size = Size(w * 0.72f, h * 0.72f),
-                cornerRadius = CornerRadius(w * 0.18f, w * 0.18f),
-                style = stroke
-            )
-            val check = Path().apply {
-                moveTo(w * 0.30f, h * 0.52f)
-                lineTo(w * 0.44f, h * 0.66f)
-                lineTo(w * 0.72f, h * 0.36f)
-            }
-            drawPath(check, color = color, style = stroke)
-        }
         PanelActionIcon.ARCHIVE -> Canvas(modifier = modifier) {
             val w = size.width
             val h = size.height
@@ -819,6 +658,30 @@ fun SettingsIcon(
                 cap = StrokeCap.Round
             )
         }
+    }
+}
+
+@Composable
+fun DownArrowIcon(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(
+            width = w * 0.12f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+        val path = Path().apply {
+            moveTo(w * 0.50f, h * 0.18f)
+            lineTo(w * 0.50f, h * 0.80f)
+            moveTo(w * 0.24f, h * 0.56f)
+            lineTo(w * 0.50f, h * 0.82f)
+            lineTo(w * 0.76f, h * 0.56f)
+        }
+        drawPath(path = path, color = color, style = stroke)
     }
 }
 

@@ -15,6 +15,10 @@ class SmsPreferences(context: Context) {
         private const val KEY_BLOCKED_SENDERS = "blocked_senders"
         private const val KEY_DELETED_MESSAGES = "deleted_messages"
         private const val KEY_READ_MESSAGES = "read_messages"
+        private const val KEY_DELETED_MESSAGES_LIST = "deleted_messages_list"
+        private const val KEY_READ_MESSAGES_LIST = "read_messages_list"
+        private const val MAX_TRACKED_IDS = 500
+        private const val LIST_DELIMITER = "|"
 
         const val MIN_TEXT_SIZE_SP = 11f
         const val MAX_TEXT_SIZE_SP = 28f
@@ -81,20 +85,53 @@ class SmsPreferences(context: Context) {
         return next
     }
 
-    fun getDeletedMessageIds(): Set<String> = prefs.getStringSet(KEY_DELETED_MESSAGES, emptySet()).orEmpty().toSet()
+    fun getDeletedMessageIds(): Set<String> = readBoundedIds(KEY_DELETED_MESSAGES_LIST, KEY_DELETED_MESSAGES).toSet()
 
     fun markMessagesDeleted(ids: Collection<String>): Set<String> {
-        val next = getDeletedMessageIds().toMutableSet().apply { addAll(ids) }
-        prefs.edit().putStringSet(KEY_DELETED_MESSAGES, next).apply()
-        return next
+        return appendBoundedIds(KEY_DELETED_MESSAGES_LIST, KEY_DELETED_MESSAGES, ids)
     }
 
-    fun getReadMessageIds(): Set<String> = prefs.getStringSet(KEY_READ_MESSAGES, emptySet()).orEmpty().toSet()
+    fun getReadMessageIds(): Set<String> = readBoundedIds(KEY_READ_MESSAGES_LIST, KEY_READ_MESSAGES).toSet()
 
     fun markMessagesRead(ids: Collection<String>): Set<String> {
         if (ids.isEmpty()) return getReadMessageIds()
-        val next = getReadMessageIds().toMutableSet().apply { addAll(ids) }
-        prefs.edit().putStringSet(KEY_READ_MESSAGES, next).apply()
-        return next
+        return appendBoundedIds(KEY_READ_MESSAGES_LIST, KEY_READ_MESSAGES, ids)
+    }
+
+    private fun readBoundedIds(listKey: String, legacySetKey: String): LinkedHashSet<String> {
+        val result = LinkedHashSet<String>()
+        val encoded = prefs.getString(listKey, null)
+        if (!encoded.isNullOrEmpty()) {
+            encoded.split(LIST_DELIMITER).filter { it.isNotEmpty() }.forEach { result.add(it) }
+        } else {
+            runCatching {
+                prefs.getStringSet(legacySetKey, emptySet()).orEmpty().forEach { result.add(it) }
+            }
+        }
+        return result
+    }
+
+    private fun appendBoundedIds(
+        listKey: String,
+        legacySetKey: String,
+        ids: Collection<String>
+    ): Set<String> {
+        val ordered = readBoundedIds(listKey, legacySetKey)
+        for (id in ids) {
+            if (id.isNotEmpty()) {
+                ordered.remove(id)
+                ordered.add(id)
+            }
+        }
+        val trimmed = if (ordered.size > MAX_TRACKED_IDS) {
+            ordered.toList().takeLast(MAX_TRACKED_IDS)
+        } else {
+            ordered.toList()
+        }
+        prefs.edit()
+            .putString(listKey, trimmed.joinToString(LIST_DELIMITER))
+            .remove(legacySetKey)
+            .apply()
+        return trimmed.toSet()
     }
 }
