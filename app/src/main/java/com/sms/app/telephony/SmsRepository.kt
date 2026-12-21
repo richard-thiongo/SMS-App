@@ -2,15 +2,12 @@ package com.sms.app.telephony
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.PendingIntent
 import android.app.role.RoleManager
-import android.content.BroadcastReceiver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.net.Uri
@@ -41,84 +38,6 @@ class SmsRepository(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = SmsPreferences(appContext)
     private val contactNameCache = ConcurrentHashMap<String, String>()
-
-    companion object {
-        private const val ACTION_SMS_SENT = "com.sms.app.ACTION_SMS_SENT"
-        private const val ACTION_SMS_DELIVERED = "com.sms.app.ACTION_SMS_DELIVERED"
-        private const val EXTRA_LOCAL_ID = "extra_local_id"
-        private const val EXTRA_PROVIDER_URI = "extra_provider_uri"
-
-        private var receiverRegistered = false
-    }
-
-    init {
-        ensureSendStatusReceiverRegistered()
-    }
-
-    private fun ensureSendStatusReceiverRegistered() {
-        if (receiverRegistered) return
-        synchronized(Companion) {
-            if (receiverRegistered) return
-            val filter = IntentFilter().apply {
-                addAction(ACTION_SMS_SENT)
-                addAction(ACTION_SMS_DELIVERED)
-            }
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) {
-                    val localId = intent.getStringExtra(EXTRA_LOCAL_ID) ?: return
-                    val uriString = intent.getStringExtra(EXTRA_PROVIDER_URI)
-                    val providerUri = uriString?.let { runCatching { Uri.parse(it) }.getOrNull() }
-
-                    when (intent.action) {
-                        ACTION_SMS_SENT -> {
-                            val newStatus = if (resultCode == Activity.RESULT_OK) {
-                                SendStatus.SENT
-                            } else {
-                                SendStatus.FAILED
-                            }
-                            SmsEventBus.updateTransientStatus(localId, newStatus)
-                            if (providerUri != null && isDefaultSmsApp()) {
-                                val type = if (newStatus == SendStatus.SENT) {
-                                    Telephony.Sms.MESSAGE_TYPE_SENT
-                                } else {
-                                    Telephony.Sms.MESSAGE_TYPE_FAILED
-                                }
-                                runCatching {
-                                    val values = ContentValues().apply {
-                                        put(Telephony.Sms.TYPE, type)
-                                    }
-                                    appContext.contentResolver.update(providerUri, values, null, null)
-                                }
-                                SmsEventBus.notifyChanged()
-                            }
-                        }
-
-                        ACTION_SMS_DELIVERED -> {
-                            if (resultCode == Activity.RESULT_OK) {
-                                SmsEventBus.updateTransientStatus(localId, SendStatus.DELIVERED)
-                                if (providerUri != null && isDefaultSmsApp()) {
-                                    runCatching {
-                                        val values = ContentValues().apply {
-                                            put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_COMPLETE)
-                                        }
-                                        appContext.contentResolver.update(providerUri, values, null, null)
-                                    }
-                                    SmsEventBus.notifyChanged()
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            ContextCompat.registerReceiver(
-                appContext,
-                receiver,
-                filter,
-                ContextCompat.RECEIVER_NOT_EXPORTED
-            )
-            receiverRegistered = true
-        }
-    }
 
     fun hasCoreSmsPermissions(): Boolean {
         return hasPermission(Manifest.permission.READ_SMS) &&
@@ -322,28 +241,41 @@ class SmsRepository(context: Context) {
 
     fun markMessagesAsRead(messages: List<SmsMessageItem>) {
         val unreadIds = messages.filter { it.isUnread }.map { it.id }
-        if (unreadIds.isEmpty()) return
-        prefs.markMessagesRead(unreadIds)
+        if (unreadIds.isNotEmpty()) {
+            prefs.markMessagesRead(unreadIds)
 
-        if (isDefaultSmsApp()) {
-            val sysIds = unreadIds.mapNotNull { id ->
-                if (id.startsWith("sys_")) id.removePrefix("sys_") else null
-            }
-            for (rawId in sysIds) {
-                runCatching {
-                    val values = ContentValues().apply {
-                        put(Telephony.Sms.READ, 1)
-                        put(Telephony.Sms.SEEN, 1)
+            if (isDefaultSmsApp()) {
+                val sysIds = unreadIds.mapNotNull { id ->
+                    if (id.startsWith("sys_")) id.removePrefix("sys_") else null
+                }
+                for (rawId in sysIds) {
+                    runCatching {
+                        val values = ContentValues().apply {
+                            put(Telephony.Sms.READ, 1)
+                            put(Telephony.Sms.SEEN, 1)
+                        }
+                        appContext.contentResolver.update(
+                            Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, rawId),
+                            values,
+                            null,
+                            null
+                        )
                     }
-                    appContext.contentResolver.update(
-                        Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, rawId),
-                        values,
-                        null,
-                        null
-                    )
                 }
             }
         }
+
+        // Dismiss any top-of-phone notifications for opened/read threads
+        messages
+            .map { AddressUtils.normalizeKey(it.address) to it.address }
+            .distinctBy { it.first }
+            .forEach { (key, address) ->
+                IncomingSmsHandler.cancelNotificationForThread(appContext, key, address)
+            }
+    }
+
+    fun cancelNotificationForThread(threadKey: String, address: String? = null) {
+        IncomingSmsHandler.cancelNotificationForThread(appContext, threadKey, address)
     }
 
     fun deleteMessages(messages: List<SmsMessageItem>) {
@@ -398,10 +330,10 @@ class SmsRepository(context: Context) {
 
         val localId = "local_${UUID.randomUUID()}"
         val now = System.currentTimeMillis()
-        var insertedUri: Uri? = null
+        var canonicalUri: Uri? = null
 
         if (isDefaultSmsApp()) {
-            insertedUri = runCatching {
+            canonicalUri = runCatching {
                 val values = ContentValues().apply {
                     put(Telephony.Sms.ADDRESS, cleanRecipient)
                     put(Telephony.Sms.BODY, cleanBody)
@@ -412,22 +344,29 @@ class SmsRepository(context: Context) {
                         put("sub_id", subId)
                     }
                 }
-                appContext.contentResolver.insert(Telephony.Sms.Outbox.CONTENT_URI, values)
+                val raw = appContext.contentResolver.insert(Telephony.Sms.CONTENT_URI, values)
+                raw?.let { uri ->
+                    runCatching {
+                        ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, ContentUris.parseId(uri))
+                    }.getOrDefault(uri)
+                }
             }.getOrNull()
         }
 
-        val sentIntent = Intent(ACTION_SMS_SENT).apply {
-            setPackage(appContext.packageName)
-            putExtra(EXTRA_LOCAL_ID, localId)
-            insertedUri?.let { putExtra(EXTRA_PROVIDER_URI, it.toString()) }
+        val itemId = canonicalUri?.let { "sys_${ContentUris.parseId(it)}" } ?: localId
+
+        val sentIntent = Intent(appContext, SmsSentStatusReceiver::class.java).apply {
+            action = SmsSentStatusReceiver.ACTION_SMS_SENT
+            putExtra(SmsSentStatusReceiver.EXTRA_LOCAL_ID, itemId)
+            canonicalUri?.let { putExtra(SmsSentStatusReceiver.EXTRA_PROVIDER_URI, it.toString()) }
         }
-        val deliveredIntent = Intent(ACTION_SMS_DELIVERED).apply {
-            setPackage(appContext.packageName)
-            putExtra(EXTRA_LOCAL_ID, localId)
-            insertedUri?.let { putExtra(EXTRA_PROVIDER_URI, it.toString()) }
+        val deliveredIntent = Intent(appContext, SmsSentStatusReceiver::class.java).apply {
+            action = SmsSentStatusReceiver.ACTION_SMS_DELIVERED
+            putExtra(SmsSentStatusReceiver.EXTRA_LOCAL_ID, itemId)
+            canonicalUri?.let { putExtra(SmsSentStatusReceiver.EXTRA_PROVIDER_URI, it.toString()) }
         }
 
-        val requestCodeBase = localId.hashCode()
+        val requestCodeBase = itemId.hashCode()
         val sentPending = PendingIntent.getBroadcast(
             appContext,
             requestCodeBase,
@@ -442,34 +381,75 @@ class SmsRepository(context: Context) {
         )
 
         val parts = smsManager.divideMessage(cleanBody)
-        if (parts.size > 1) {
-            val sentList = ArrayList<PendingIntent>(parts.size).apply {
-                repeat(parts.size) { add(sentPending) }
+        val dispatchResult = runCatching {
+            if (parts.size > 1) {
+                val sentList = ArrayList<PendingIntent>(parts.size).apply {
+                    for (index in parts.indices) {
+                        val partIntent = Intent(appContext, SmsSentStatusReceiver::class.java).apply {
+                            action = SmsSentStatusReceiver.ACTION_SMS_SENT
+                            putExtra(SmsSentStatusReceiver.EXTRA_LOCAL_ID, itemId)
+                            canonicalUri?.let { putExtra(SmsSentStatusReceiver.EXTRA_PROVIDER_URI, it.toString()) }
+                        }
+                        add(
+                            PendingIntent.getBroadcast(
+                                appContext,
+                                requestCodeBase + 10 + index,
+                                partIntent,
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                            )
+                        )
+                    }
+                }
+                val deliveredList = ArrayList<PendingIntent>(parts.size).apply {
+                    for (index in parts.indices) {
+                        val partDeliveredIntent = Intent(appContext, SmsSentStatusReceiver::class.java).apply {
+                            action = SmsSentStatusReceiver.ACTION_SMS_DELIVERED
+                            putExtra(SmsSentStatusReceiver.EXTRA_LOCAL_ID, itemId)
+                            canonicalUri?.let { putExtra(SmsSentStatusReceiver.EXTRA_PROVIDER_URI, it.toString()) }
+                        }
+                        add(
+                            PendingIntent.getBroadcast(
+                                appContext,
+                                requestCodeBase + 100 + index,
+                                partDeliveredIntent,
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                            )
+                        )
+                    }
+                }
+                smsManager.sendMultipartTextMessage(
+                    cleanRecipient,
+                    null,
+                    parts,
+                    sentList,
+                    deliveredList
+                )
+            } else {
+                smsManager.sendTextMessage(
+                    cleanRecipient,
+                    null,
+                    cleanBody,
+                    sentPending,
+                    deliveredPending
+                )
             }
-            val deliveredList = ArrayList<PendingIntent>(parts.size).apply {
-                repeat(parts.size) { add(deliveredPending) }
-            }
-            smsManager.sendMultipartTextMessage(
-                cleanRecipient,
-                null,
-                parts,
-                sentList,
-                deliveredList
-            )
-        } else {
-            smsManager.sendTextMessage(
-                cleanRecipient,
-                null,
-                cleanBody,
-                sentPending,
-                deliveredPending
-            )
         }
 
         val resolvedSlot = effectiveSim?.slot ?: preferredSlot
         val isMpesa = MpesaBalanceParser.isMpesaMessage(cleanRecipient, cleanBody)
+        val initialStatus = if (dispatchResult.isSuccess) SendStatus.SENDING else SendStatus.FAILED
+
+        if (dispatchResult.isFailure && canonicalUri != null && isDefaultSmsApp()) {
+            runCatching {
+                val values = ContentValues().apply {
+                    put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_FAILED)
+                }
+                appContext.contentResolver.update(canonicalUri, values, null, null)
+            }
+        }
+
         val item = SmsMessageItem(
-            id = insertedUri?.let { "sys_${ContentUris.parseId(it)}" } ?: localId,
+            id = itemId,
             address = cleanRecipient,
             displayName = resolveDisplayName(cleanRecipient),
             body = cleanBody,
@@ -478,18 +458,53 @@ class SmsRepository(context: Context) {
             simSlot = resolvedSlot,
             subscriptionId = subId,
             carrierName = effectiveSim?.carrierName,
-            sendStatus = SendStatus.SENDING,
+            sendStatus = initialStatus,
             isMpesaMessage = isMpesa,
             balanceRanges = if (isMpesa) MpesaBalanceParser.findBalanceRanges(cleanRecipient, cleanBody) else emptyList()
         )
 
-        if (insertedUri == null) {
+        if (canonicalUri == null) {
             SmsEventBus.addTransientMessage(item)
         } else {
             SmsEventBus.notifyChanged()
         }
 
-        return Result.success(item)
+        return if (dispatchResult.isSuccess) {
+            Result.success(item)
+        } else {
+            Result.failure(dispatchResult.exceptionOrNull() ?: IllegalStateException("Failed to send SMS"))
+        }
+    }
+
+    fun resendSms(
+        failedMessage: SmsMessageItem,
+        selectedSim: SimCardInfo?,
+        preferredSlot: SimSlot
+    ): Result<SmsMessageItem> {
+        var deletedFromProvider = false
+        if (failedMessage.id.startsWith("sys_") && isDefaultSmsApp()) {
+            val rawId = failedMessage.id.removePrefix("sys_").toLongOrNull()
+            if (rawId != null) {
+                val count = runCatching {
+                    appContext.contentResolver.delete(
+                        ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, rawId),
+                        null,
+                        null
+                    )
+                }.getOrDefault(0)
+                deletedFromProvider = count > 0
+            }
+        }
+        if (!deletedFromProvider) {
+            prefs.markMessagesDeleted(listOf(failedMessage.id))
+        }
+        SmsEventBus.removeTransientMessage(failedMessage.id)
+        return sendSms(
+            recipient = failedMessage.address,
+            body = failedMessage.body,
+            selectedSim = selectedSim,
+            preferredSlot = preferredSlot
+        )
     }
 
     fun registerSmsObserver(onChange: () -> Unit): ContentObserver? {

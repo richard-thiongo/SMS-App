@@ -16,9 +16,9 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_sms_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@mipmap/ic_sms_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.SMS">
 
@@ -52,6 +52,16 @@
                 <action android:name="android.provider.Telephony.SMS_DELIVER" />
             </intent-filter>
         </receiver>
+
+        <!-- Tracks SENT and DELIVERED status for outgoing and resent messages -->
+        <receiver
+            android:name=".telephony.SmsSentStatusReceiver"
+            android:exported="false" />
+
+        <!-- Handles Mark as Read directly from the notification bar -->
+        <receiver
+            android:name=".telephony.NotificationActionReceiver"
+            android:exported="false" />
 
         <!-- Fallback listener when user has not yet set SMS as the Default SMS app -->
         <receiver

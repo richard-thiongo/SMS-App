@@ -13,9 +13,9 @@ val PrimaryRedAccentText = Color(0xFFFF5A5A)
 val PrimaryRedTint = Color(0x2EFF0000)
 val SimOneAccent = Color(0x9EFF0000)
 val SimTwoAccent = Color(0xFFD6E4E5)
-val GlassTextPrimary = Color(0xFFF5F7F5)
-val GlassTextSecondary = Color(0xFFB8C4BA)
-val GlassTextMuted = Color(0xFF8A998E)
+val GlassTextPrimary = Color(0xFFFFFFFF)
+val GlassTextSecondary = Color(0xFFEAEFEA)
+val GlassTextMuted = Color(0xFFC9D3CC)
 
 private val SmsColorScheme = darkColorScheme(
     primary = PrimaryRedFill,

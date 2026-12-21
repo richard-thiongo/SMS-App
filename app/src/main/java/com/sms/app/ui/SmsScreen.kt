@@ -3,9 +3,11 @@ package com.sms.app.ui
 import android.os.Build
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -22,9 +24,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -34,6 +39,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -71,6 +77,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -92,12 +100,14 @@ import com.sms.app.model.ConversationRow
 import com.sms.app.model.HomeTab
 import com.sms.app.model.MessageDirection
 import com.sms.app.model.SendStatus
+import com.sms.app.model.SimCardInfo
 import com.sms.app.model.SimSlot
 import com.sms.app.model.SmsMessageItem
 import com.sms.app.model.TimeFormatter
 import com.sms.app.ui.theme.GlassTextMuted
 import com.sms.app.ui.theme.GlassTextPrimary
 import com.sms.app.ui.theme.GlassTextSecondary
+import com.sms.app.ui.theme.PrimaryRedAccentText
 import com.sms.app.ui.theme.PrimaryRedBorder
 import com.sms.app.ui.theme.PrimaryRedFill
 import com.sms.app.ui.theme.PrimaryRedSoft
@@ -131,10 +141,10 @@ fun SmsScreen(
     onToggleBalanceBlur: (String) -> Unit,
     onSelectContact: (ContactEntry) -> Unit,
     onBrowseContactsClick: () -> Unit,
-    onSelectSendSim: (SimSlot) -> Unit,
     onRecipientChange: (String) -> Unit,
     onMessageChange: (String) -> Unit,
-    onSendClick: () -> Unit,
+    onSendWithSim: (SimSlot?) -> Unit,
+    onResendWithSim: (SmsMessageItem, SimSlot) -> Unit,
     onRequestPermissions: () -> Unit,
     onRequestDefaultSms: () -> Unit,
     onDismissStatusNotice: () -> Unit
@@ -199,10 +209,10 @@ fun SmsScreen(
                             onScaleMessageTextSize = onScaleMessageTextSize,
                             onSelectContact = onSelectContact,
                             onBrowseContactsClick = onBrowseContactsClick,
-                            onSelectSendSim = onSelectSendSim,
                             onRecipientChange = onRecipientChange,
                             onMessageChange = onMessageChange,
-                            onSendClick = onSendClick,
+                            onSendWithSim = onSendWithSim,
+                            onResendWithSim = onResendWithSim,
                             onDismissStatusNotice = onDismissStatusNotice
                         )
                     }
@@ -871,9 +881,16 @@ private fun FloatingConversationRow(
             ) {
                 Text(
                     text = row.displayName,
-                    color = if (hasUnread) Color.White else GlassTextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
+                    color = Color.White,
+                    style = TextStyle(
+                        fontSize = 16.sp,
+                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
+                        shadow = Shadow(
+                            color = Color(0xB8000000),
+                            offset = Offset(0f, 1.5f),
+                            blurRadius = 5f
+                        )
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
@@ -881,7 +898,7 @@ private fun FloatingConversationRow(
 
                 if (row.isPinned) {
                     PinIcon(
-                        color = GlassTextSecondary,
+                        color = GlassTextPrimary,
                         modifier = Modifier.size(14.dp)
                     )
                 }
@@ -889,8 +906,8 @@ private fun FloatingConversationRow(
                 if (showSimLabel && (latest.simSlot == SimSlot.SIM_1 || latest.simSlot == SimSlot.SIM_2)) {
                     Text(
                         text = latest.simSlot.label,
-                        color = GlassTextMuted,
-                        fontSize = 10.sp,
+                        color = GlassTextSecondary,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -900,8 +917,15 @@ private fun FloatingConversationRow(
                 Text(
                     text = formatTimestamp(latest.timestampMillis),
                     color = if (hasUnread) Color.White else GlassTextMuted,
-                    fontSize = 11.sp,
-                    fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Medium,
+                        shadow = Shadow(
+                            color = Color(0xA6000000),
+                            offset = Offset(0f, 1f),
+                            blurRadius = 4f
+                        )
+                    ),
                     maxLines = 1
                 )
             }
@@ -911,8 +935,9 @@ private fun FloatingConversationRow(
                 balanceRanges = latest.balanceRanges,
                 isUnblurred = isUnblurred,
                 onToggleBlur = onClick,
-                textColor = if (hasUnread) GlassTextPrimary else GlassTextSecondary,
-                fontSizeSp = 13f,
+                textColor = if (hasUnread) Color.White else GlassTextSecondary,
+                fontSizeSp = 14f,
+                hasReadabilityShadow = true,
                 maxLines = 2
             )
         }
@@ -929,21 +954,68 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
     onScaleMessageTextSize: (Float) -> Unit,
     onSelectContact: (ContactEntry) -> Unit,
     onBrowseContactsClick: () -> Unit,
-    onSelectSendSim: (SimSlot) -> Unit,
     onRecipientChange: (String) -> Unit,
     onMessageChange: (String) -> Unit,
-    onSendClick: () -> Unit,
+    onSendWithSim: (SimSlot?) -> Unit,
+    onResendWithSim: (SmsMessageItem, SimSlot) -> Unit,
     onDismissStatusNotice: () -> Unit
 ) {
     val activeRow = state.activeConversation
     val isNew = state.isNewComposeMode
     val canReply = isNew || (activeRow?.canReply ?: AddressUtils.isReplyable(state.recipientInput))
     val clipboard = LocalClipboardManager.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
 
     var selectedMessageIds by remember(state.activeThreadKey) { mutableStateOf<Set<String>>(emptySet()) }
+    var showSimChooserModal by remember(state.activeThreadKey) { mutableStateOf(false) }
+    var pendingShowSimChooser by remember(state.activeThreadKey) { mutableStateOf(false) }
+    var pendingResendMessage by remember(state.activeThreadKey) { mutableStateOf<SmsMessageItem?>(null) }
 
     val threadMessages = state.activeThreadMessages
     val selectedMessages = threadMessages.filter { it.id in selectedMessageIds }
+
+    val effectiveRecipient = (activeRow?.address ?: state.recipientInput).trim()
+    val requestSendModal = {
+        if (effectiveRecipient.isEmpty() || state.messageInput.trim().isEmpty()) {
+            onSendWithSim(null)
+        } else {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+            if (isImeVisible) {
+                pendingShowSimChooser = true
+            } else {
+                showSimChooserModal = true
+            }
+        }
+    }
+
+    LaunchedEffect(pendingShowSimChooser, isImeVisible) {
+        if (pendingShowSimChooser) {
+            if (!isImeVisible) {
+                delay(40L)
+                pendingShowSimChooser = false
+                showSimChooserModal = true
+            } else {
+                delay(280L)
+                pendingShowSimChooser = false
+                showSimChooserModal = true
+            }
+        }
+    }
+
+    val openResendChooser: (SmsMessageItem) -> Unit = { failed ->
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        pendingResendMessage = failed
+        if (isImeVisible) {
+            pendingShowSimChooser = true
+        } else {
+            showSimChooserModal = true
+        }
+    }
 
     val headerName = when {
         isNew -> "New SMS"
@@ -1120,7 +1192,21 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
                                 }
                             }
                     ) {
+                        val listState = rememberLazyListState()
+                        val newestMessageId = threadMessages.firstOrNull()?.id
+                        var lastNewestId by remember(state.activeThreadKey) { mutableStateOf(newestMessageId) }
+
+                        LaunchedEffect(state.activeThreadKey, newestMessageId) {
+                            if (newestMessageId != null && newestMessageId != lastNewestId) {
+                                lastNewestId = newestMessageId
+                                listState.animateScrollToItem(0)
+                            } else if (lastNewestId == null && newestMessageId != null) {
+                                lastNewestId = newestMessageId
+                            }
+                        }
+
                         LazyColumn(
+                            state = listState,
                             modifier = Modifier.fillMaxSize(),
                             reverseLayout = true,
                             contentPadding = PaddingValues(
@@ -1151,30 +1237,43 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
                                     selectedMessageIds = next
                                 }
 
-                                if (canReply) {
-                                    ChatMessageBubble(
-                                        message = message,
-                                        textSizeSp = state.messageTextSizeSp,
-                                        showSelectionBox = isMsgSelectionMode,
-                                        isSelected = isMsgSelected,
-                                        isUnreadHighlight = isUnreadHighlight,
-                                        isUnblurred = msgUnblurred,
-                                        onClick = onMsgClick,
-                                        onToggleBlur = { onToggleBalanceBlur(message.id) },
-                                        onLongPress = onMsgLongPress
+                                Box(
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(durationMillis = 220),
+                                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
                                     )
-                                } else {
-                                    ReadOnlyBroadcastCard(
-                                        message = message,
-                                        textSizeSp = state.messageTextSizeSp,
-                                        showSelectionBox = isMsgSelectionMode,
-                                        isSelected = isMsgSelected,
-                                        isUnreadHighlight = isUnreadHighlight,
-                                        isUnblurred = msgUnblurred,
-                                        onClick = onMsgClick,
-                                        onToggleBlur = { onToggleBalanceBlur(message.id) },
-                                        onLongPress = onMsgLongPress
-                                    )
+                                ) {
+                                    if (canReply) {
+                                        ChatMessageBubble(
+                                            message = message,
+                                            textSizeSp = state.messageTextSizeSp,
+                                            showSelectionBox = isMsgSelectionMode,
+                                            isSelected = isMsgSelected,
+                                            isUnreadHighlight = isUnreadHighlight,
+                                            isUnblurred = msgUnblurred,
+                                            onClick = {
+                                                if (isMsgSelectionMode) {
+                                                    onMsgClick()
+                                                } else if (message.sendStatus == SendStatus.FAILED) {
+                                                    openResendChooser(message)
+                                                }
+                                            },
+                                            onToggleBlur = { onToggleBalanceBlur(message.id) },
+                                            onLongPress = onMsgLongPress
+                                        )
+                                    } else {
+                                        ReadOnlyBroadcastCard(
+                                            message = message,
+                                            textSizeSp = state.messageTextSizeSp,
+                                            showSelectionBox = isMsgSelectionMode,
+                                            isSelected = isMsgSelected,
+                                            isUnreadHighlight = isUnreadHighlight,
+                                            isUnblurred = msgUnblurred,
+                                            onClick = onMsgClick,
+                                            onToggleBlur = { onToggleBalanceBlur(message.id) },
+                                            onLongPress = onMsgLongPress
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1196,27 +1295,6 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
 
             if (canReply) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SimSendOption(
-                        slot = SimSlot.SIM_1,
-                        isSelected = state.sendSimSlot == SimSlot.SIM_1,
-                        onClick = { onSelectSendSim(SimSlot.SIM_1) }
-                    )
-                    SimSendOption(
-                        slot = SimSlot.SIM_2,
-                        isSelected = state.sendSimSlot == SimSlot.SIM_2,
-                        onClick = { onSelectSendSim(SimSlot.SIM_2) }
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.Bottom
@@ -1228,10 +1306,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
                         singleLine = false,
                         maxLines = 4,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { onSendClick() }),
+                        keyboardActions = KeyboardActions(onSend = { requestSendModal() }),
                         modifier = Modifier.weight(1f)
                     )
-                    SendTelegramButton(onClick = onSendClick)
+                    SendTelegramButton(onClick = requestSendModal)
                 }
             } else {
                 Text(
@@ -1248,8 +1326,21 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
         // Vertical icon-only action rail on the right side when holding/selecting inside thread
         if (selectedMessages.isNotEmpty()) {
             val hasMpesaBalances = selectedMessages.any { it.balanceRanges.isNotEmpty() }
+            val singleFailed = selectedMessages.singleOrNull()?.takeIf { it.sendStatus == SendStatus.FAILED }
 
             val railActions = buildList {
+                if (singleFailed != null) {
+                    add(
+                        IconRailAction(
+                            icon = PanelActionIcon.RESEND,
+                            isHighlighted = true,
+                            onClick = {
+                                openResendChooser(singleFailed)
+                                selectedMessageIds = emptySet()
+                            }
+                        )
+                    )
+                }
                 add(
                     IconRailAction(
                         icon = PanelActionIcon.COPY,
@@ -1292,6 +1383,32 @@ private fun androidx.compose.foundation.layout.ColumnScope.ThreadDetailContent(
             VerticalIconActionRail(
                 actions = railActions,
                 modifier = Modifier.align(Alignment.CenterEnd)
+            )
+        }
+
+        val resendTarget = pendingResendMessage
+        if (showSimChooserModal) {
+            SendWithSimModal(
+                recipientLabel = resendTarget?.displayName
+                    ?: headerName.takeIf { it != "New SMS" }
+                    ?: effectiveRecipient,
+                simCards = state.simCards,
+                preferredSlot = resendTarget?.simSlot?.takeIf {
+                    it == SimSlot.SIM_1 || it == SimSlot.SIM_2
+                } ?: state.sendSimSlot,
+                onSelectSim = { slot ->
+                    showSimChooserModal = false
+                    if (resendTarget != null) {
+                        pendingResendMessage = null
+                        onResendWithSim(resendTarget, slot)
+                    } else {
+                        onSendWithSim(slot)
+                    }
+                },
+                onDismiss = {
+                    showSimChooserModal = false
+                    pendingResendMessage = null
+                }
             )
         }
     }
@@ -1443,7 +1560,11 @@ private fun ChatMessageBubble(
                         if (statusLabel.isNotEmpty()) {
                             Text(
                                 text = statusLabel,
-                                color = if (message.sendStatus == SendStatus.FAILED) PrimaryRedBorder else GlassTextSecondary,
+                                color = if (message.sendStatus == SendStatus.FAILED) {
+                                    PrimaryRedAccentText
+                                } else {
+                                    GlassTextSecondary
+                                },
                                 fontSize = 10.sp
                             )
                         }
@@ -1565,12 +1686,22 @@ private fun MpesaAwareMessageBody(
     onToggleBlur: () -> Unit,
     textColor: Color = GlassTextPrimary,
     fontSizeSp: Float = 14f,
+    hasReadabilityShadow: Boolean = false,
     maxLines: Int = Int.MAX_VALUE
 ) {
     val bodyStyle = TextStyle(
         color = textColor,
         fontSize = fontSizeSp.sp,
-        lineHeight = (fontSizeSp + 6f).sp
+        lineHeight = (fontSizeSp + 6f).sp,
+        shadow = if (hasReadabilityShadow) {
+            Shadow(
+                color = Color(0xAD000000),
+                offset = Offset(0f, 1.5f),
+                blurRadius = 5f
+            )
+        } else {
+            null
+        }
     )
 
     if (balanceRanges.isEmpty()) {
@@ -1688,35 +1819,156 @@ private fun MpesaAwareMessageBody(
 }
 
 @Composable
-private fun SimSendOption(
-    slot: SimSlot,
-    isSelected: Boolean,
-    onClick: () -> Unit
+private fun SendWithSimModal(
+    recipientLabel: String,
+    simCards: List<SimCardInfo>,
+    preferredSlot: SimSlot,
+    onSelectSim: (SimSlot) -> Unit,
+    onDismiss: () -> Unit
 ) {
-    // Backgroundless SIM selector for composing/replying inside messaging
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    val sim1Info = simCards.firstOrNull { it.slot == SimSlot.SIM_1 }
+    val sim2Info = simCards.firstOrNull { it.slot == SimSlot.SIM_2 }
+
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.50f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onClick
+                onClick = onDismiss
             )
-            .padding(vertical = 4.dp)
+            .padding(horizontal = 28.dp)
     ) {
-        Text(
-            text = slot.label,
-            color = if (isSelected) Color.White else GlassTextMuted,
-            fontSize = 13.sp,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-        )
-        Box(
+        GlassSurface(
+            shape = RoundedCornerShape(24.dp),
+            tintColor = Color(0xCC121313),
+            borderBrush = Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.36f),
+                    PrimaryRedBorder
+                )
+            ),
             modifier = Modifier
-                .size(width = 24.dp, height = 2.dp)
-                .clip(RoundedCornerShape(50))
-                .background(if (isSelected) PrimaryRedBorder else Color.Transparent)
-        )
+                .widthIn(min = 250.dp, max = 330.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "You are sending with ?",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                if (recipientLabel.isNotBlank()) {
+                    Text(
+                        text = "To $recipientLabel",
+                        color = GlassTextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                SimModalChoiceRow(
+                    slot = SimSlot.SIM_1,
+                    simInfo = sim1Info,
+                    isPreferred = preferredSlot == SimSlot.SIM_1,
+                    onClick = { onSelectSim(SimSlot.SIM_1) }
+                )
+
+                SimModalChoiceRow(
+                    slot = SimSlot.SIM_2,
+                    simInfo = sim2Info,
+                    isPreferred = preferredSlot == SimSlot.SIM_2,
+                    onClick = { onSelectSim(SimSlot.SIM_2) }
+                )
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onDismiss)
+                        .padding(vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "Cancel",
+                        color = GlassTextMuted,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SimModalChoiceRow(
+    slot: SimSlot,
+    simInfo: SimCardInfo?,
+    isPreferred: Boolean,
+    onClick: () -> Unit
+) {
+    val carrier = simInfo?.carrierName?.takeIf { it.isNotBlank() && it != slot.label }
+    val subtitle = listOfNotNull(carrier, simInfo?.phoneNumber).joinToString("  ")
+
+    GlassSurface(
+        shape = RoundedCornerShape(16.dp),
+        tintColor = if (isPreferred) PrimaryRedTint else Color(0x5E1A1B1B),
+        borderBrush = if (isPreferred) {
+            Brush.linearGradient(listOf(PrimaryRedBorder, Color.White.copy(alpha = 0.28f)))
+        } else {
+            Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.08f)))
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = slot.label,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        text = subtitle,
+                        color = GlassTextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (isPreferred) {
+                Text(
+                    text = "Last used",
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
     }
 }
 
@@ -1772,21 +2024,21 @@ private fun GlassInputField(
     modifier: Modifier = Modifier
 ) {
     GlassSurface(
-        shape = RoundedCornerShape(20.dp),
-        tintColor = Color(0x66101010),
-        modifier = modifier
+        shape = RoundedCornerShape(24.dp),
+        tintColor = Color(0x7A101010),
+        modifier = modifier.defaultMinSize(minHeight = 54.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             if (value.isEmpty()) {
                 Text(
                     text = placeholder,
                     color = GlassTextMuted,
-                    fontSize = 14.sp,
+                    fontSize = 16.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1798,7 +2050,8 @@ private fun GlassInputField(
                 maxLines = maxLines,
                 textStyle = TextStyle(
                     color = GlassTextPrimary,
-                    fontSize = 14.sp
+                    fontSize = 16.5.sp,
+                    lineHeight = 22.sp
                 ),
                 cursorBrush = SolidColor(PrimaryRedBorder),
                 keyboardOptions = keyboardOptions,
@@ -1821,7 +2074,7 @@ private fun SendTelegramButton(onClick: () -> Unit) {
             )
         ),
         modifier = Modifier
-            .size(46.dp)
+            .size(52.dp)
             .clickable(onClick = onClick)
     ) {
         Box(
@@ -1830,7 +2083,7 @@ private fun SendTelegramButton(onClick: () -> Unit) {
         ) {
             TelegramSendIcon(
                 color = Color.White,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
     }

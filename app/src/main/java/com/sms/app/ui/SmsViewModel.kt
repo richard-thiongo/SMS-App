@@ -279,11 +279,33 @@ class SmsViewModel(application: Application) : AndroidViewModel(application) {
             }
             val messages = withContext(Dispatchers.IO) { repository.loadMessages(sims) }
             _uiState.update { state ->
+                val activeKey = state.activeThreadKey
+                val newlyOpenedUnread = if (activeKey != null && activeKey != NEW_THREAD_KEY) {
+                    val unreadInOpenThread = messages.filter {
+                        AddressUtils.normalizeKey(it.address) == activeKey && it.isUnread
+                    }
+                    if (unreadInOpenThread.isNotEmpty()) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            repository.markMessagesAsRead(unreadInOpenThread)
+                        }
+                    }
+                    unreadInOpenThread.map { it.id }.toSet()
+                } else {
+                    emptySet()
+                }
+                val cleanedMessages = if (newlyOpenedUnread.isNotEmpty()) {
+                    messages.map { msg ->
+                        if (msg.id in newlyOpenedUnread) msg.copy(isUnread = false) else msg
+                    }
+                } else {
+                    messages
+                }
                 state.copy(
-                    allMessages = messages,
+                    allMessages = cleanedMessages,
                     simCards = sims,
                     hasCorePermissions = repository.hasCoreSmsPermissions(),
                     isDefaultSmsApp = repository.isDefaultSmsApp(),
+                    justOpenedUnreadIds = state.justOpenedUnreadIds + newlyOpenedUnread,
                     pinnedThreads = prefs.getPinnedThreads(),
                     archivedThreads = prefs.getArchivedThreads(),
                     blockedSenders = prefs.getBlockedSenders()
@@ -310,10 +332,12 @@ class SmsViewModel(application: Application) : AndroidViewModel(application) {
         val threadMsgs = _uiState.value.allMessages.filter {
             AddressUtils.normalizeKey(it.address) == row.threadKey && it.isUnread
         }
-        if (threadMsgs.isNotEmpty()) {
-            viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (threadMsgs.isNotEmpty()) {
                 repository.markMessagesAsRead(threadMsgs)
                 refreshMessagesOnly()
+            } else {
+                repository.cancelNotificationForThread(row.threadKey, row.address)
             }
         }
 
@@ -390,10 +414,13 @@ class SmsViewModel(application: Application) : AndroidViewModel(application) {
         val unreadMsgs = _uiState.value.allMessages.filter {
             AddressUtils.normalizeKey(it.address) in keys && it.isUnread
         }
-        if (unreadMsgs.isNotEmpty()) {
-            viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (unreadMsgs.isNotEmpty()) {
                 repository.markMessagesAsRead(unreadMsgs)
                 refreshMessagesOnly()
+            }
+            for (row in rows) {
+                repository.cancelNotificationForThread(row.threadKey, row.address)
             }
         }
         _uiState.update { state ->
@@ -420,6 +447,9 @@ class SmsViewModel(application: Application) : AndroidViewModel(application) {
         var nextBlocked = _uiState.value.blockedSenders
         for (key in keys) {
             nextBlocked = prefs.blockSender(key)
+        }
+        for (row in rows) {
+            repository.cancelNotificationForThread(row.threadKey, row.address)
         }
         _uiState.update { state ->
             state.copy(
@@ -458,6 +488,9 @@ class SmsViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 repository.deleteMessages(matching)
+                for (row in rows) {
+                    repository.cancelNotificationForThread(row.threadKey, row.address)
+                }
             }
             _uiState.update { state ->
                 state.copy(
@@ -611,7 +644,7 @@ class SmsViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(statusNotice = null) }
     }
 
-    fun sendCurrentMessage() {
+    fun sendCurrentMessage(chosenSlot: SimSlot? = null) {
         val snapshot = _uiState.value
         val activeRow = snapshot.activeConversation
         val recipient = (activeRow?.address ?: snapshot.recipientInput).trim()
@@ -626,7 +659,8 @@ class SmsViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        val chosenSim = snapshot.simCards.firstOrNull { it.slot == snapshot.sendSimSlot }
+        val effectiveSlot = chosenSlot ?: snapshot.sendSimSlot
+        val chosenSim = snapshot.simCards.firstOrNull { it.slot == effectiveSlot }
 
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -634,29 +668,70 @@ class SmsViewModel(application: Application) : AndroidViewModel(application) {
                     recipient = recipient,
                     body = body,
                     selectedSim = chosenSim,
-                    preferredSlot = snapshot.sendSimSlot
+                    preferredSlot = effectiveSlot
                 )
             }
+            val normalized = AddressUtils.normalizeKey(recipient)
             result.fold(
                 onSuccess = {
-                    val normalized = AddressUtils.normalizeKey(recipient)
                     if (normalized.isNotEmpty() && normalized in snapshot.archivedThreads) {
                         prefs.setThreadArchived(normalized, false)
                     }
                     _uiState.update {
                         it.copy(
+                            sendSimSlot = effectiveSlot,
                             activeThreadKey = if (normalized.isNotEmpty()) normalized else it.activeThreadKey,
                             recipientInput = recipient,
-                            messageInput = "",
-                            statusNotice = "Sent via ${snapshot.sendSimSlot.label}"
+                            messageInput = ""
                         )
                     }
                     refreshMessagesOnly()
                 },
-                onFailure = { error ->
+                onFailure = {
                     _uiState.update {
-                        it.copy(statusNotice = error.message ?: "Failed to send")
+                        it.copy(
+                            sendSimSlot = effectiveSlot,
+                            activeThreadKey = if (normalized.isNotEmpty()) normalized else it.activeThreadKey,
+                            recipientInput = recipient,
+                            messageInput = ""
+                        )
                     }
+                    refreshMessagesOnly()
+                }
+            )
+        }
+    }
+
+    fun resendFailedMessage(failedMessage: SmsMessageItem, chosenSlot: SimSlot) {
+        val snapshot = _uiState.value
+        val chosenSim = snapshot.simCards.firstOrNull { it.slot == chosenSlot }
+
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                repository.resendSms(
+                    failedMessage = failedMessage,
+                    selectedSim = chosenSim,
+                    preferredSlot = chosenSlot
+                )
+            }
+            result.fold(
+                onSuccess = {
+                    _uiState.update { state ->
+                        state.copy(
+                            sendSimSlot = chosenSlot,
+                            allMessages = state.allMessages.filterNot { it.id == failedMessage.id }
+                        )
+                    }
+                    refreshMessagesOnly()
+                },
+                onFailure = {
+                    _uiState.update { state ->
+                        state.copy(
+                            sendSimSlot = chosenSlot,
+                            allMessages = state.allMessages.filterNot { it.id == failedMessage.id }
+                        )
+                    }
+                    refreshMessagesOnly()
                 }
             )
         }
@@ -703,10 +778,12 @@ class SmsViewModel(application: Application) : AndroidViewModel(application) {
         val matchingUnread = currentState.allMessages.filter {
             AddressUtils.normalizeKey(it.address) == threadKey && it.isUnread
         }
-        if (matchingUnread.isNotEmpty()) {
-            viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (matchingUnread.isNotEmpty()) {
                 repository.markMessagesAsRead(matchingUnread)
                 refreshMessagesOnly()
+            } else {
+                repository.cancelNotificationForThread(threadKey, address)
             }
         }
 

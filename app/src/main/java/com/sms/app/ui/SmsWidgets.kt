@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -136,9 +137,16 @@ fun StretchyFilterBar(
                 ) {
                     Text(
                         text = tab.label,
-                        color = if (isActive) Color.White else GlassTextSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isActive) Color.White else Color(0xFFE4ECE6),
+                        style = TextStyle(
+                            fontSize = 13.5.sp,
+                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                            shadow = Shadow(
+                                color = Color(0x99000000),
+                                offset = Offset(0f, 1f),
+                                blurRadius = 4f
+                            )
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -222,6 +230,7 @@ enum class PanelActionIcon {
     MARK_READ,
     UNBLUR,
     COPY,
+    RESEND,
     SPAM,
     DELETE,
     CLOSE
@@ -571,6 +580,26 @@ private fun ActionGlyph(
                 lineTo(w * 0.72f, h * 0.28f)
             }
             drawPath(body, color = color, style = stroke)
+        }
+        PanelActionIcon.RESEND -> Canvas(modifier = modifier) {
+            val w = size.width
+            val h = size.height
+            val stroke = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawArc(
+                color = color,
+                startAngle = -35f,
+                sweepAngle = 285f,
+                useCenter = false,
+                topLeft = Offset(w * 0.16f, h * 0.16f),
+                size = Size(w * 0.68f, h * 0.68f),
+                style = stroke
+            )
+            val arrow = Path().apply {
+                moveTo(w * 0.72f, h * 0.14f)
+                lineTo(w * 0.84f, h * 0.34f)
+                lineTo(w * 0.62f, h * 0.36f)
+            }
+            drawPath(arrow, color = color, style = stroke)
         }
         PanelActionIcon.CLOSE -> Canvas(modifier = modifier) {
             val w = size.width

@@ -93,6 +93,8 @@ fun GlassWallpaperRoot(
                         dstOffset = IntOffset(offsetX, offsetY),
                         dstSize = IntSize(dstW, dstH)
                     )
+                    // Neutral contrast veil so floating homepage & chat text remains crisp over bright fern highlights
+                    drawRect(color = Color(0x4A000000))
                 } else {
                     drawRect(color = Color(0xFF050505))
                 }

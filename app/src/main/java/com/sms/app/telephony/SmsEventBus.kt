@@ -42,4 +42,11 @@ object SmsEventBus {
         }
         notifyChanged()
     }
+
+    fun removeTransientMessage(messageId: String) {
+        _transientMessages.update { current ->
+            current.filterNot { it.id == messageId }
+        }
+        notifyChanged()
+    }
 }

@@ -9,12 +9,16 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.provider.ContactsContract
 import android.provider.Telephony
 import android.telephony.SubscriptionManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutManagerCompat
 import com.sms.app.MainActivity
 import com.sms.app.R
 import com.sms.app.data.SmsPreferences
@@ -27,9 +31,53 @@ import java.util.UUID
 
 internal object IncomingSmsHandler {
 
-    private const val CHANNEL_ID = "sms_incoming_channel"
+    private const val LEGACY_CHANNEL_ID = "sms_incoming_channel"
+    private const val CHANNEL_ID = "sms_messages_v2"
     const val EXTRA_OPEN_ADDRESS = "com.sms.app.EXTRA_OPEN_ADDRESS"
     const val EXTRA_OPEN_SIM_SLOT = "com.sms.app.EXTRA_OPEN_SIM_SLOT"
+    const val EXTRA_THREAD_KEY = "com.sms.app.EXTRA_THREAD_KEY"
+    private const val NOTIF_TAG_PREFIX = "sms_thread_"
+
+    fun notificationTag(threadKey: String): String = "$NOTIF_TAG_PREFIX$threadKey"
+
+    fun cancelNotificationForThread(context: Context, threadKey: String, address: String? = null) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val normalizedKey = threadKey.ifEmpty {
+            address?.let { AddressUtils.normalizeKey(it) }.orEmpty()
+        }
+
+        if (normalizedKey.isNotEmpty()) {
+            manager.cancel(notificationTag(normalizedKey), normalizedKey.hashCode())
+            manager.cancel(normalizedKey.hashCode())
+        }
+        if (!address.isNullOrBlank()) {
+            manager.cancel(notificationTag(address), address.hashCode())
+            manager.cancel(address.hashCode())
+        }
+
+        runCatching {
+            val active = manager.activeNotifications
+            for (sbn in active) {
+                val extras = sbn.notification.extras
+                val extraKey = extras?.getString(EXTRA_THREAD_KEY)
+                val extraAddr = extras?.getString(EXTRA_OPEN_ADDRESS)
+                val extraAddrNorm = extraAddr?.let { AddressUtils.normalizeKey(it) }
+                val matches = (normalizedKey.isNotEmpty() && (
+                    sbn.tag == notificationTag(normalizedKey) ||
+                        sbn.id == normalizedKey.hashCode() ||
+                        extraKey == normalizedKey ||
+                        extraAddrNorm == normalizedKey
+                    )) || (!address.isNullOrBlank() && extraAddr.equals(address, ignoreCase = true))
+                if (matches) {
+                    if (sbn.tag != null) {
+                        manager.cancel(sbn.tag, sbn.id)
+                    } else {
+                        manager.cancel(sbn.id)
+                    }
+                }
+            }
+        }
+    }
 
     fun handleIncoming(context: Context, intent: Intent, writeToSystemInbox: Boolean) {
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
@@ -131,7 +179,12 @@ internal object IncomingSmsHandler {
         return SimSlot.UNKNOWN
     }
 
-    private fun postNotification(context: Context, sender: String, body: String, simSlot: SimSlot) {
+    private fun postNotification(
+        context: Context,
+        sender: String,
+        body: String,
+        simSlot: SimSlot
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -141,6 +194,9 @@ internal object IncomingSmsHandler {
         }
 
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
+        runCatching { ShortcutManagerCompat.removeAllDynamicShortcuts(context) }
+
         val channel = NotificationChannel(
             CHANNEL_ID,
             "SMS Messages",
@@ -149,33 +205,88 @@ internal object IncomingSmsHandler {
         manager.createNotificationChannel(channel)
 
         val threadKey = AddressUtils.normalizeKey(sender).ifEmpty { sender }
+        val displaySender = resolveSenderDisplayName(context, sender)
+        val safeBody = MpesaBalanceParser.redactBalancesForNotification(sender, body)
+        val title = if (simSlot == SimSlot.SIM_1 || simSlot == SimSlot.SIM_2) {
+            "$displaySender (${simSlot.label})"
+        } else {
+            displaySender
+        }
+
         val openIntent = Intent(context, MainActivity::class.java).apply {
             action = "com.sms.app.ACTION_OPEN_THREAD_$threadKey"
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_OPEN_ADDRESS, sender)
             putExtra(EXTRA_OPEN_SIM_SLOT, simSlot.slotNumber)
+            putExtra(EXTRA_THREAD_KEY, threadKey)
         }
-        val pending = PendingIntent.getActivity(
+        val openPending = PendingIntent.getActivity(
             context,
             threadKey.hashCode(),
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = if (simSlot != SimSlot.UNKNOWN) "$sender (${simSlot.label})" else sender
-        val safeBody = MpesaBalanceParser.redactBalancesForNotification(sender, body)
+        val markReadIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_MARK_READ
+            putExtra(EXTRA_OPEN_ADDRESS, sender)
+            putExtra(EXTRA_THREAD_KEY, threadKey)
+        }
+        val markReadPending = PendingIntent.getBroadcast(
+            context,
+            threadKey.hashCode() + 31,
+            markReadIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notifExtras = Bundle().apply {
+            putString(EXTRA_THREAD_KEY, threadKey)
+            putString(EXTRA_OPEN_ADDRESS, sender)
+        }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification_chat)
             .setContentTitle(title)
             .setContentText(safeBody)
             .setStyle(NotificationCompat.BigTextStyle().bigText(safeBody))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setColor(0xFFFF0000.toInt())
+            .setExtras(notifExtras)
             .setAutoCancel(true)
-            .setContentIntent(pending)
+            .setContentIntent(openPending)
+            .addAction(0, "Mark as read", markReadPending)
             .build()
 
-        NotificationManagerCompat.from(context).notify(sender.hashCode(), notification)
+        NotificationManagerCompat.from(context).notify(
+            notificationTag(threadKey),
+            threadKey.hashCode(),
+            notification
+        )
+    }
+
+    private fun resolveSenderDisplayName(context: Context, address: String): String {
+        if (address.isBlank() || address.any { it.isLetter() }) return address
+        val hasContactsPerm = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CONTACTS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasContactsPerm) return address
+
+        return runCatching {
+            val uri = Uri.withAppendedPath(
+                ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                Uri.encode(address)
+            )
+            context.contentResolver.query(
+                uri,
+                arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+            }
+        }.getOrNull() ?: address
     }
 }
 

@@ -112,10 +112,10 @@ class MainActivity : ComponentActivity() {
                     onToggleBalanceBlur = viewModel::toggleBalanceBlur,
                     onSelectContact = viewModel::selectContact,
                     onBrowseContactsClick = { pickContactLauncher.launch(null) },
-                    onSelectSendSim = viewModel::setSendSimSlot,
                     onRecipientChange = viewModel::updateRecipientInput,
                     onMessageChange = viewModel::updateMessageInput,
-                    onSendClick = viewModel::sendCurrentMessage,
+                    onSendWithSim = viewModel::sendCurrentMessage,
+                    onResendWithSim = viewModel::resendFailedMessage,
                     onRequestPermissions = requestSmsPermissions,
                     onRequestDefaultSms = requestDefaultSmsRole,
                     onDismissStatusNotice = viewModel::clearStatusNotice
