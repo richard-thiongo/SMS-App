@@ -1,11 +1,17 @@
-# SMS
+<p align="center">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_sms_launcher_round.png" alt="SMS App Logo" width="88" />
+</p>
 
-![Kotlin](https://img.shields.io/badge/Kotlin-2.2.20-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
-![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-2025.05.00-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
-![Android](https://img.shields.io/badge/Android-API%2026--36-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Gradle](https://img.shields.io/badge/Gradle-9.4.1-02303A?style=for-the-badge&logo=gradle&logoColor=white)
-![AGP](https://img.shields.io/badge/AGP-9.0.1-0F9D58?style=for-the-badge)
-![Material 3](https://img.shields.io/badge/Material%203-Glassmorphism-FF0000?style=for-the-badge)
+<h1 align="center">SMS</h1>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Kotlin-2.2.20-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-2025.05.00-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
+  <img src="https://img.shields.io/badge/Android-API%2026--36-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android" />
+  <img src="https://img.shields.io/badge/Gradle-9.4.1-02303A?style=for-the-badge&logo=gradle&logoColor=white" alt="Gradle" />
+  <img src="https://img.shields.io/badge/AGP-9.0.1-0F9D58?style=for-the-badge" alt="AGP" />
+  <img src="https://img.shields.io/badge/Material%203-Glassmorphism-FF0000?style=for-the-badge" alt="Material 3" />
+</p>
 
 A single-screen, glassmorphism-styled Android SMS client built with Kotlin and Jetpack Compose. Designed for dual-SIM and single-SIM phones with M-Pesa balance privacy blurring, quick OTP copying, inline notification replies, and full Default SMS app (`ROLE_SMS`) support.
 
